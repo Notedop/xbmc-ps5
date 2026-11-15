@@ -34,13 +34,19 @@ using namespace std::chrono_literals;
 class CDVDMsgAudioCodecChange : public CDVDMsg
 {
 public:
-  CDVDMsgAudioCodecChange(const CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec)
-    : CDVDMsg(GENERAL_STREAMCHANGE), m_codec(std::move(codec)), m_hints(hints)
+  CDVDMsgAudioCodecChange(const CDVDStreamInfo& hints,
+                         std::unique_ptr<CDVDAudioCodec> codec,
+                         CAEStreamInfo::DataType streamType)
+    : CDVDMsg(GENERAL_STREAMCHANGE),
+      m_codec(std::move(codec)),
+      m_hints(hints),
+      m_streamType(streamType)
   {}
   ~CDVDMsgAudioCodecChange() override = default;
 
   std::unique_ptr<CDVDAudioCodec> m_codec;
   CDVDStreamInfo  m_hints;
+  CAEStreamInfo::DataType m_streamType;
 };
 
 CVideoPlayerAudio::CVideoPlayerAudio(CDVDClock* pClock,
@@ -97,10 +103,11 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
   }
 
   if(m_messageQueue.IsInited())
-    m_messageQueue.Put(std::make_shared<CDVDMsgAudioCodecChange>(hints, std::move(codec)), 0);
+    m_messageQueue.Put(
+        std::make_shared<CDVDMsgAudioCodecChange>(hints, std::move(codec), streamType), 0);
   else
   {
-    OpenStream(hints, std::move(codec));
+    OpenStream(hints, std::move(codec), streamType);
     m_messageQueue.Init();
     CLog::Log(LOGINFO, "Creating audio thread");
     Create();
@@ -108,9 +115,12 @@ bool CVideoPlayerAudio::OpenStream(CDVDStreamInfo hints)
   return true;
 }
 
-void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec)
+void CVideoPlayerAudio::OpenStream(CDVDStreamInfo& hints,
+                                 std::unique_ptr<CDVDAudioCodec> codec,
+                                 CAEStreamInfo::DataType streamType)
 {
   m_pAudioCodec = std::move(codec);
+  m_passthroughStreamType = streamType;
 
   m_processInfo.ResetAudioCodecInfo();
 
@@ -196,7 +206,51 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
 
 void CVideoPlayerAudio::OnStartup()
 {
+#if defined(TARGET_PS5)
+  m_configurationAudioEngine = CServiceBroker::GetActiveAE();
+  if (!m_configurationAudioEngine)
+  {
+    CLog::Log(LOGERROR, "CVideoPlayerAudio: cannot subscribe to audio configuration without AE");
+    return;
+  }
+  m_configurationAudioEngine->AudioConfigurationEvents().Subscribe(
+      this, [this](const AEAudioConfigurationChanged&) { QueueAudioReconfigure(); });
+  // Cover settings changes between initial codec selection and subscription.
+  QueueAudioReconfigure();
+#endif
 }
+
+#if defined(TARGET_PS5)
+void CVideoPlayerAudio::QueueAudioReconfigure()
+{
+  if (!m_audioReconfigurePending.exchange(true))
+  {
+    if (MSGQ_IS_ERROR(m_messageQueue.Put(
+            std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AUDIO_RECONFIGURE), 1)))
+    {
+      m_audioReconfigurePending = false;
+      CLog::Log(LOGERROR, "CVideoPlayerAudio: failed to queue audio configuration change");
+    }
+  }
+}
+
+void CVideoPlayerAudio::ReconfigureAudio(DVDAudioFrame& audioframe)
+{
+  m_audioReconfigurePending = false;
+  if (!m_pAudioCodec || !SwitchCodecIfNeeded())
+    return;
+
+  CLog::Log(LOGINFO, "CVideoPlayerAudio: audio policy changed; reopening audio output");
+  m_audioSink.Flush();
+  m_audioSink.Destroy(false);
+  audioframe = {};
+  m_prevsynctype = -1;
+  m_syncState = IDVDStreamPlayer::SYNC_STARTING;
+  m_audioStats.Start();
+  UpdatePlayerInfo();
+  m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
+}
+#endif
 
 void CVideoPlayerAudio::UpdatePlayerInfo()
 {
@@ -388,7 +442,7 @@ void CVideoPlayerAudio::Process()
     else if (pMsg->IsType(CDVDMsg::GENERAL_STREAMCHANGE))
     {
       auto msg = std::static_pointer_cast<CDVDMsgAudioCodecChange>(pMsg);
-      OpenStream(msg->m_hints, std::move(msg->m_codec));
+      OpenStream(msg->m_hints, std::move(msg->m_codec), msg->m_streamType);
       msg->m_codec = NULL;
     }
     else if (pMsg->IsType(CDVDMsg::GENERAL_PAUSE))
@@ -446,6 +500,12 @@ void CVideoPlayerAudio::Process()
     {
       m_displayReset = true;
     }
+#if defined(TARGET_PS5)
+    else if (pMsg->IsType(CDVDMsg::PLAYER_AUDIO_RECONFIGURE))
+    {
+      ReconfigureAudio(audioframe);
+    }
+#endif
   }
 }
 
@@ -620,6 +680,14 @@ void CVideoPlayerAudio::SetSyncType(bool passthrough)
 
 void CVideoPlayerAudio::OnExit()
 {
+#if defined(TARGET_PS5)
+  if (m_configurationAudioEngine)
+  {
+    m_configurationAudioEngine->AudioConfigurationEvents().Unsubscribe(this);
+    m_configurationAudioEngine = nullptr;
+  }
+  m_audioReconfigurePending = false;
+#endif
 #ifdef TARGET_WINDOWS
   CoUninitialize();
 #endif
@@ -637,10 +705,20 @@ void CVideoPlayerAudio::SetSpeed(int speed)
 
 void CVideoPlayerAudio::Flush(bool sync)
 {
-  m_messageQueue.Flush();
+  FlushMessages();
   m_messageQueue.Put(std::make_shared<CDVDMsgBool>(CDVDMsg::GENERAL_FLUSH, sync), 1);
 
   m_audioSink.AbortAddPackets();
+}
+
+void CVideoPlayerAudio::FlushMessages()
+{
+  m_messageQueue.Flush();
+#if defined(TARGET_PS5)
+  // Flush may discard the coalesced policy message.
+  m_audioReconfigurePending = false;
+  QueueAudioReconfigure();
+#endif
 }
 
 bool CVideoPlayerAudio::AcceptsData() const
@@ -667,13 +745,25 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
   std::unique_ptr<CDVDAudioCodec> codec = CDVDFactoryCodec::CreateAudioCodec(
       m_streaminfo, m_processInfo, allowpassthrough, m_processInfo.AllowDTSHDDecode(), streamType);
 
-  if (!codec || codec->NeedPassthrough() == m_pAudioCodec->NeedPassthrough())
+  if (!codec)
+  {
+    CLog::Log(LOGERROR, "CVideoPlayerAudio: could not create codec for audio reconfiguration");
+    return false;
+  }
+
+  bool needsReopen = codec->NeedPassthrough() != m_pAudioCodec->NeedPassthrough();
+#if defined(TARGET_PS5)
+  if (codec->NeedPassthrough() && streamType != m_passthroughStreamType)
+    needsReopen = true;
+#endif
+  if (!needsReopen)
   {
     // passthrough state has not changed
     return false;
   }
 
   m_pAudioCodec = std::move(codec);
+  m_passthroughStreamType = streamType;
 
   return true;
 }

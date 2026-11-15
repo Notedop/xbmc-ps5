@@ -26004,3 +26004,198 @@ msgstr ""
 msgctxt "#40804"
 msgid "{0:.1f} dB"
 msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41000"
+msgid "PS5 audio capabilities"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41001"
+msgid "Refresh audio capabilities"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41002"
+msgid "Show audio capability status"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41003"
+msgid "Force on"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41004"
+msgid "Force off"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41005"
+msgid "AC3 passthrough policy"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41006"
+msgid "E-AC3 passthrough policy"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41007"
+msgid "DTS passthrough policy"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41008"
+msgid "TrueHD passthrough policy"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41009"
+msgid "DTS-HD passthrough policy"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41010"
+msgid "Query the current HDMI connection without changing audio output. A successful query does not prove receiver codec support or original bitstream delivery."
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41011"
+msgid "Auto requires detected support and a verified native output path. Force on bypasses receiver detection only, never an unavailable or failed native path. Policies survive refreshes and reconnects. These controls do not change the global passthrough switch."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41012"
+msgid "Native monitor query: {0}[CR]Audio records from the last completed query: {1}"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41013"
+msgid "Receiver capabilities are read from validated HDMI EDID or native HDMI records. Native passthrough requires an available codec transport, an eligible source and your passthrough policy. Detection and transport availability are not proof of receiver decoding. PCM continues through the PS5 system mixer."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41014"
+msgid "Succeeded"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41015"
+msgid "Refreshing"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41016"
+msgid "Failed (see Kodi log)"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41017"
+msgid "{0}: {1}; {2}"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41018"
+msgid "Force on overrides receiver detection only. Unavailable or failed native output remains disabled. This override will also apply after changing HDMI devices."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41019"
+msgid "Audio capability refresh requested. Changed HDMI capabilities reconfigure audio output. Use Show audio capability status to inspect the result."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41020"
+msgid "Not queried"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41021"
+msgid "The audio setting is active for this session but could not be saved. It may be lost after restarting Kodi. Check the Kodi log and writable storage."
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41022"
+msgid "Allow passthrough permits eligible codec policies only on a verified native output path. When that path is unavailable, decoded PCM continues using Kodi's channel settings."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41023"
+msgid "Supported"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41024"
+msgid "Not supported"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41025"
+msgid "Unknown"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41026"
+msgid "Auto configure audio"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41027"
+msgid "Preview and apply settings for the current HDMI audio capabilities. Sets a supported PCM layout and rate, resets codec policies to Auto and enables lossy surround transcoding when a supported Dolby output and encoder are available. Multichannel PCM remains preferred when configured."
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41028"
+msgid "Surround transcoding"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41029"
+msgid "Allow Dolby surround transcoding"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41030"
+msgid "Encode decoded surround audio as E-AC3 or AC3 when PCM is configured for stereo. Requires Allow passthrough, a non-Fixed output configuration, an available encoder and permission for that target codec. E-AC3 and AC3 policies are independent. This is lossy encoding."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41031"
+msgid "The setting you are configuring differs from the capabilities reported by your HDMI device. This may cause unexpected results. If this is intentional, feel free to ignore this message. Revert the change if you experience audio issues."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41032"
+msgid "No valid audio configuration can be applied. Check the audio capability status and Kodi log. No settings have been changed."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41033"
+msgid "Detection: {0}[CR]PCM: {1} channels, {2} Hz, {3} audio bits[CR]Codec policies: Auto[CR]Passthrough: {4}[CR]Lossy surround transcoding: {5}[CR]Supported options will be enabled. Transcoding is used when PCM is configured for stereo; multichannel PCM remains preferred when configured.{6}[CR][CR]Apply these settings?"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41034"
+msgid "Unavailable; conservative stereo/48 kHz/16-bit baseline"
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41035"
+msgid "HDMI capabilities or codec policies changed while the preview was open. No settings have been changed. Run Auto configure audio again."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41036"
+msgid "Audio settings were only partially applied or could not be saved. Some session settings may have changed. Check the Kodi log and review the audio settings before continuing."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41037"
+msgid "Audio configuration applied and saved."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41038"
+msgid "Enabling transcoding may result in audible audio delays. This can be managed by defining audio offsets."
+msgstr ""

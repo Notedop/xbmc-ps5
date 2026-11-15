@@ -73,9 +73,9 @@ public:
   virtual void Drain() {}
 
   /*
-    Discard queued RAW output at an explicit stream discontinuity.
-    Called by the sink thread. Only RAW sinks need to implement this;
-    PCM and IEC sinks keep the default no-op.
+    Discard queued output at an explicit stream discontinuity.
+    Called by the sink thread. RAW and IEC sinks with retained carrier data
+    implement this; sinks without explicit discard support keep the default no-op.
    */
   virtual void Flush() {}
 
@@ -89,4 +89,3 @@ public:
   */
   virtual void SetVolume(float volume) {}
 };
-

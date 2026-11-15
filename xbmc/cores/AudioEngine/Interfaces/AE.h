@@ -9,6 +9,7 @@
 #pragma once
 
 #include "cores/AudioEngine/Utils/AEAudioFormat.h"
+#include "utils/EventStream.h"
 
 #include <cassert>
 #include <list>
@@ -33,6 +34,10 @@ class IAEPacketizer;
 class IAudioCallback;
 class IAEClockCallback;
 class CAEStreamInfo;
+
+struct AEAudioConfigurationChanged
+{
+};
 
 namespace ADDON
 {
@@ -266,6 +271,13 @@ public:
    */
   virtual void KeepConfiguration(unsigned int millis) {}
 
+  virtual void OnSettingsChange() {}
+
+  CEventStream<AEAudioConfigurationChanged>& AudioConfigurationEvents()
+  {
+    return m_audioConfigurationEvents;
+  }
+
   /*!
    * \brief Instruct AE to re-initialize, e.g. after ELD change event
    */
@@ -288,6 +300,9 @@ public:
    * \return Returns true on success, else false.
    */
   virtual bool GetCurrentSinkFormat(AEAudioFormat &SinkFormat) { return false; }
+
+protected:
+  CEventSource<AEAudioConfigurationChanged> m_audioConfigurationEvents;
 
 private:
   friend class IAEStreamDeleter;

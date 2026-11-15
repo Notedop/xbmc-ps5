@@ -97,6 +97,9 @@ void TestParsing()
   assert(!addons.debug.enabled && !addons.debug.video && addons.debug.addons);
   const Config debug = Parse(R"({"debug":{"enabled":true}})");
   assert(debug.debug.enabled && !debug.debug.video && !debug.debug.addons);
+  const Config obsolete = Parse(
+      R"({"debug":{"enabled":true,"audio_native_preflight":true,"audio_native_configure_diagnostic":true,"audio_native_playback_file":"/data/test.spdif"}})");
+  assert(obsolete.debug.enabled && !obsolete.debug.video && !obsolete.debug.addons);
   ExpectOrder("elf_9021,jailbreak_marker,etahen_ipc", debug);
   const Config combined = Parse(R"({"debug":{"enabled":true,"video":true,"addons":true},
                                    "elevation":{"methods":[{"id":"etahen_ipc"}]}})");

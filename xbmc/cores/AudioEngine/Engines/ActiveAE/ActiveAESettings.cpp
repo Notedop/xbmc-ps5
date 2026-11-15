@@ -45,6 +45,9 @@ CActiveAESettings::CActiveAESettings(CActiveAE &ae) : m_audioEngine(ae)
              CSettings::SETTING_AUDIOOUTPUT_STEREOUPMIX,
              CSettings::SETTING_AUDIOOUTPUT_AC3PASSTHROUGH,
              CSettings::SETTING_AUDIOOUTPUT_AC3TRANSCODE,
+#if defined(TARGET_PS5)
+             "audiooutput.ps5transcode",
+#endif
              CSettings::SETTING_AUDIOOUTPUT_EAC3PASSTHROUGH,
              CSettings::SETTING_AUDIOOUTPUT_DTSPASSTHROUGH,
              CSettings::SETTING_AUDIOOUTPUT_TRUEHDPASSTHROUGH,

@@ -285,6 +285,14 @@ bool CSettings::InitializeDefinitions()
 #endif
 #endif
 
+#if defined(TARGET_PS5)
+  if (!Initialize(SETTINGS_XML_FOLDER "ps5.xml"))
+  {
+    CLog::Log(LOGFATAL, "Unable to load PS5-specific settings definitions");
+    return false;
+  }
+#endif
+
 #if defined(PLATFORM_SETTINGS_FILE)
   if (CFile::Exists(SETTINGS_XML_FOLDER DEF_TO_STR_VALUE(PLATFORM_SETTINGS_FILE)) && !Initialize(SETTINGS_XML_FOLDER DEF_TO_STR_VALUE(PLATFORM_SETTINGS_FILE)))
     CLog::Log(LOGFATAL, "Unable to load platform-specific settings definitions ({})",

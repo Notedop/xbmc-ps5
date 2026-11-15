@@ -7,7 +7,9 @@
  */
 
 #include "PlatformPS5.h"
+#include "ServiceBroker.h"
 
+#include "cores/AudioEngine/Interfaces/AE.h"
 #include "utils/log.h"
 
 #include "filesystem/CurlFile.h"
@@ -16,11 +18,17 @@
 #include "platform/ps5/video/VideoDec2.h"
 
 #include "platform/ps5/audio/AESinkPS5.h"
+#include "platform/ps5/audio/AudioCapabilityServicePS5.h"
+#include "platform/ps5/audio/AudioSettingsPS5.h"
+#include "settings/SettingsComponent.h"
 #include "windowing/ps5/WinSystemPS5GLContext.h"
 
 #ifdef Log
 #undef Log
 #endif
+
+CPlatformPS5::CPlatformPS5() = default;
+CPlatformPS5::~CPlatformPS5() = default;
 
 CPlatform* CPlatform::CreateInstance()
 {
@@ -50,4 +58,82 @@ bool CPlatformPS5::InitStageOne()
     CLog::Log(LOGWARNING, "CPlatformPS5: native keyboard module not loaded");
 
   return true;
+}
+
+bool CPlatformPS5::InitStageThree()
+{
+  if (!CPlatformPosix::InitStageThree())
+    return false;
+  if (!m_audioSettings)
+  {
+    const auto settingsComponent = CServiceBroker::GetSettingsComponent();
+    if (!settingsComponent)
+    {
+      CLog::Log(LOGERROR, "CPlatformPS5: audio settings component is unavailable");
+      return false;
+    }
+    auto service = std::make_unique<KODI::PLATFORM::PS5::CAudioCapabilityServicePS5>(
+        [] {
+          if (auto* audioEngine = CServiceBroker::GetActiveAE())
+          {
+            CLog::Log(LOGDEBUG, "PS5 audio capabilities: queuing AudioEngine reconfiguration");
+            audioEngine->DeviceChange();
+          }
+        });
+    auto settings = std::make_unique<KODI::PLATFORM::PS5::CAudioSettingsPS5>(
+        *service, settingsComponent->GetSettings());
+    if (!settings->Initialize())
+      return false;
+    {
+      std::lock_guard lock(m_audioMutex);
+      m_audioCapabilities = std::move(service);
+      if (!m_audioCapabilities->Start())
+      {
+        m_audioCapabilities.reset();
+        return false;
+      }
+    }
+    m_audioSettings = std::move(settings);
+  }
+  return true;
+}
+
+void CPlatformPS5::DeinitStageThree()
+{
+  m_audioSettings.reset();
+  std::unique_ptr<KODI::PLATFORM::PS5::CAudioCapabilityServicePS5> service;
+  {
+    std::lock_guard lock(m_audioMutex);
+    service = std::move(m_audioCapabilities);
+  }
+  service.reset();
+  CPlatformPosix::DeinitStageThree();
+}
+
+unsigned int CPlatformPS5::GetPcmChannelLimit() const
+{
+  std::lock_guard lock(m_audioMutex);
+  if (!m_audioCapabilities)
+    return 2;
+  return KODI::PLATFORM::PS5::GetPcmChannelLimitPS5(
+      m_audioCapabilities->Snapshot().capabilities.detected);
+}
+
+KODI::PLATFORM::PS5::HdmiAudioCapabilities CPlatformPS5::GetAudioCapabilities() const
+{
+  std::lock_guard lock(m_audioMutex);
+  if (m_audioCapabilities)
+    return m_audioCapabilities->Snapshot().capabilities.detected;
+  return {};
+}
+
+KODI::PLATFORM::PS5::AudioPolicyDecision CPlatformPS5::GetAudioPolicyDecision(
+    KODI::PLATFORM::PS5::AudioCodec codec, bool globalPassthrough, bool sourceEligible) const
+{
+  using namespace KODI::PLATFORM::PS5;
+  std::lock_guard lock(m_audioMutex);
+  if (m_audioCapabilities)
+    return m_audioCapabilities->EvaluatePolicy(codec, globalPassthrough, sourceEligible);
+  return EvaluateAudioPolicy(AudioCodecPolicy::AUTO, AudioCapability::UNKNOWN,
+                             NativeAudioSupport::UNAVAILABLE, globalPassthrough, sourceEligible);
 }

@@ -247,7 +247,7 @@ public:
   bool IsSuspended() override;
   bool YieldDevice() override;
   bool ReclaimDevice() override;
-  void OnSettingsChange();
+  void OnSettingsChange() override;
 
   float GetVolume() override;
   void SetVolume(const float volume) override;
@@ -323,6 +323,9 @@ protected:
   void ApplySettingsToFormat(AEAudioFormat& format,
                              const AudioSettings& settings,
                              int* mode = NULL);
+#if defined(TARGET_PS5)
+  bool SelectTranscodeFormatPS5(const AudioSettings& settings, AEAudioFormat& format);
+#endif
   void Configure(AEAudioFormat *desiredFmt = NULL);
   AEAudioFormat GetInputFormat(AEAudioFormat *desiredFmt = NULL);
   CActiveAEStream* CreateStream(MsgStreamNew *streamMsg);

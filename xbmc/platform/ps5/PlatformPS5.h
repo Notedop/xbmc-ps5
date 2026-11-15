@@ -10,11 +10,36 @@
 
 #include "platform/posix/PlatformPosix.h"
 
+#include <memory>
+#include <mutex>
+
+namespace KODI::PLATFORM::PS5
+{
+class CAudioCapabilityServicePS5;
+class CAudioSettingsPS5;
+enum class AudioCodec;
+struct AudioPolicyDecision;
+struct HdmiAudioCapabilities;
+}
+
 class CPlatformPS5 : public CPlatformPosix
 {
 public:
-  CPlatformPS5() = default;
-  ~CPlatformPS5() override = default;
+  CPlatformPS5();
+  ~CPlatformPS5() override;
 
   bool InitStageOne() override;
+  bool InitStageThree() override;
+  void DeinitStageThree() override;
+  unsigned int GetPcmChannelLimit() const;
+  KODI::PLATFORM::PS5::HdmiAudioCapabilities GetAudioCapabilities() const;
+  KODI::PLATFORM::PS5::AudioPolicyDecision GetAudioPolicyDecision(
+      KODI::PLATFORM::PS5::AudioCodec codec,
+      bool globalPassthrough,
+      bool sourceEligible) const;
+
+private:
+  mutable std::mutex m_audioMutex;
+  std::unique_ptr<KODI::PLATFORM::PS5::CAudioCapabilityServicePS5> m_audioCapabilities;
+  std::unique_ptr<KODI::PLATFORM::PS5::CAudioSettingsPS5> m_audioSettings;
 };

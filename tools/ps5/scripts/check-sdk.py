@@ -10,7 +10,6 @@ import re
 import sys
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parents[2]
 RECEIPT = ".kodi-sdk.json"
 REQUIRED = (
     "bin/prospero-clang", "bin/prospero-clang++", "bin/ps5-wrapper-args.py",
@@ -19,6 +18,13 @@ REQUIRED = (
     "target/lib/libSceMediaFrameworkInterface.so", "target/lib/libSceSaveData.so",
     "target/lib/libSceUsbStorage.so",
 )
+
+def required_files(recipe_inputs):
+    return (*REQUIRED, *(
+        "target/lib/" + Path(name).stem + ".so"
+        for name in recipe_inputs["files"]
+        if re.fullmatch(r"libSce[A-Za-z0-9_]+\.c", name)
+    ))
 
 
 def digest(path):
@@ -30,9 +36,10 @@ def inputs(directory=None):
         paths = [directory / "PKGBUILD", directory / "check-sdk.py",
                  *directory.glob("*.patch"), *directory.glob("*.c")]
     else:
+        root = HERE.parents[2]
         paths = [HERE.parent / "sdk/PKGBUILD", Path(__file__).resolve(),
                  *HERE.parent.glob("patches/ps5-payload-sdk/*.patch"),
-                 *ROOT.glob("shims/sce_stubs/*.c")]
+                 *root.glob("shims/sce_stubs/*.c")]
     files = {path.name: digest(path) for path in paths}
     recipe = next(path for path in paths if path.name == "PKGBUILD").read_text()
     revision = re.search(r"^_sdk_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
@@ -57,7 +64,8 @@ def file_record(root, relative):
 
 
 def record(sdk, directory):
-    for relative in REQUIRED:
+    recipe_inputs = inputs(directory)
+    for relative in required_files(recipe_inputs):
         if not (sdk / relative).is_file():
             raise ValueError(f"SDK package is incomplete: {relative}")
     files = {
@@ -65,7 +73,7 @@ def record(sdk, directory):
         for path in sorted(sdk.rglob("*"))
         if (path.is_file() or path.is_symlink()) and path.name != RECEIPT
     }
-    value = {"schema": 1, "inputs": inputs(directory), "files": files}
+    value = {"schema": 1, "inputs": recipe_inputs, "files": files}
     (sdk / RECEIPT).write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
 
 
@@ -83,7 +91,7 @@ def verify(sdk, match_inputs=True):
                          "Run prepare-depends STEP=sdk to update a qualified managed SDK, "
                          "or select a new empty PS5_PAYLOAD_SDK prefix")
     files = saved.get("files", {})
-    if not all(name in files for name in REQUIRED):
+    if not all(name in files for name in required_files(saved["inputs"])):
         raise ValueError("SDK receipt omits required tools or custom stubs")
     for relative, expected in files.items():
         if Path(relative).is_absolute() or ".." in Path(relative).parts:

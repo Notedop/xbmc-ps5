@@ -283,9 +283,12 @@ exclude_dll.txt
 # useful to be able to work on multiple configs
 /build*/
 
+
 # clangd index
 .cache/
 
 # local CMake preset overrides
 /CMakeUserPresets.json
 /cmake-build-*/
+
+*/build/**

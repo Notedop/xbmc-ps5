@@ -145,6 +145,9 @@ void CAEBitstreamPacker::PackDTSHD(CAEStreamInfo &info, uint8_t* data, int size)
 
   m_dataSize =
       CAEPackIEC61937::PackDTSHD(m_dtsHD.data(), dataSize, m_packedBuffer, info.m_dtsPeriod);
+  if (m_dataSize == 0)
+    CLog::Log(LOGERROR, "CAEBitstreamPacker::PackDTSHD - payload {} does not fit carrier period {}",
+              dataSize, info.m_dtsPeriod);
 }
 
 void CAEBitstreamPacker::PackEAC3(CAEStreamInfo &info, uint8_t* data, int size)

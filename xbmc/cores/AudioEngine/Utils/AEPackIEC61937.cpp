@@ -128,6 +128,10 @@ int CAEPackIEC61937::PackDTSHD(uint8_t *data, unsigned int size, uint8_t *dest, 
       return 0;
   }
 
+  const unsigned int burstsize = period << 2;
+  if (size > burstsize - IEC61937_DATA_OFFSET)
+    return 0;
+
   struct IEC61937Packet *packet = (struct IEC61937Packet*)dest;
   packet->m_preamble1 = IEC61937_PREAMBLE1;
   packet->m_preamble2 = IEC61937_PREAMBLE2;
@@ -143,11 +147,15 @@ int CAEPackIEC61937::PackDTSHD(uint8_t *data, unsigned int size, uint8_t *dest, 
   else
     memcpy(packet->m_data, data, size);
 #else
-  size += size & 0x1;
   SwapEndian((uint16_t*)packet->m_data, (uint16_t*)data, size >> 1);
+  if (size & 0x1)
+  {
+    const uint8_t last = data[size - 1];
+    packet->m_data[size - 1] = 0;
+    packet->m_data[size++] = last;
+  }
 #endif
 
-  unsigned int burstsize = period << 2;
   memset(packet->m_data + size, 0, burstsize - IEC61937_DATA_OFFSET - size);
   return burstsize;
 }

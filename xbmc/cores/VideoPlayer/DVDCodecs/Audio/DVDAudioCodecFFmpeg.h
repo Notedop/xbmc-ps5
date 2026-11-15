@@ -10,6 +10,10 @@
 
 #include "DVDAudioCodec.h"
 
+#if defined(TARGET_PS5)
+#include "platform/ps5/audio/PcmChannelDiagnosticsPS5.h"
+#endif
+
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
@@ -60,5 +64,7 @@ protected:
   uint64_t m_layout;
   std::string m_codecName;
   uint64_t m_hint_layout;
+#if defined(TARGET_PS5)
+  KODI::PLATFORM::PS5::CPcmChannelDiagnosticsPS5 m_pcmDiagnostics{"decoded"};
+#endif
 };
-

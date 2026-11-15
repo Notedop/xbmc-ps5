@@ -29,7 +29,7 @@ def assets():
 
 def fixture_sdk(root):
     root.mkdir(parents=True, exist_ok=True)
-    for relative in CHECK.REQUIRED:
+    for relative in CHECK.required_files(CHECK.inputs()):
         path = root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("fixture")
@@ -72,6 +72,19 @@ class SDKReceiptTests(unittest.TestCase):
         saved["files"]["../outside"] = {}
         path.write_text(json.dumps(saved))
         with self.assertRaisesRegex(ValueError, "invalid SDK receipt path"):
+            CHECK.verify(self.sdk)
+
+    def test_new_custom_stub_is_required_but_old_receipt_can_be_upgraded(self):
+        path = self.sdk / CHECK.RECEIPT
+        saved = json.loads(path.read_text())
+        del saved["files"]["target/lib/libSceAvSetting.so"]
+        path.write_text(json.dumps(saved))
+        with self.assertRaisesRegex(ValueError, "omits required"):
+            CHECK.verify(self.sdk)
+        del saved["inputs"]["files"]["libSceAvSetting.c"]
+        path.write_text(json.dumps(saved))
+        CHECK.verify(self.sdk, match_inputs=False)
+        with self.assertRaisesRegex(ValueError, "recipe/customizations differ"):
             CHECK.verify(self.sdk)
 
     def test_staged_inputs_match_recipe_and_manifest_has_no_competing_pin(self):
@@ -212,6 +225,8 @@ class BootstrapSDKTests(unittest.TestCase):
         path = self.sdk / CHECK.RECEIPT
         receipt = json.loads(path.read_text())
         receipt["inputs"]["files"]["PKGBUILD"] = "old recipe"
+        del receipt["inputs"]["files"]["libSceAvSetting.c"]
+        del receipt["files"]["target/lib/libSceAvSetting.so"]
         path.write_text(json.dumps(receipt))
         library = self.sdk / "target/user/homebrew/keep.a"
         library.write_text("keep this expensive library")
@@ -312,7 +327,7 @@ class SDKWrapperTests(unittest.TestCase):
             for path in assets():
                 shutil.copyfile(path, root / path.name)
             install = []
-            for relative in CHECK.REQUIRED:
+            for relative in CHECK.required_files(CHECK.inputs()):
                 parent = Path(relative).parent
                 install.append(f'\tmkdir -p "$(DESTDIR)/{parent}"')
                 if relative.startswith("bin/"):

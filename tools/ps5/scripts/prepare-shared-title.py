@@ -218,6 +218,12 @@ def title_providers(providers, manifests=()):
 
 def sdk_title_providers(app, system_imports):
     return [sdk_provider(
+        system_imports / "libSceAvSetting.so",
+        app / "vendor/system-imports/libSceAvSetting",
+        "libSceAvSetting", "libSceAvSetting", 0x101,
+        ("sceAvSettingInit", "sceAvSettingGetHdmiRawEdid",
+         "sceAvSettingGetHdmiConnectDisconnectNum")),
+        sdk_provider(
         system_imports / "libSceUsbStorage.so",
         app / "vendor/system-imports/libSceUsbStorage",
         "libSceUsbStorage", "libSceUsbStorageForShellUI", 0x100,

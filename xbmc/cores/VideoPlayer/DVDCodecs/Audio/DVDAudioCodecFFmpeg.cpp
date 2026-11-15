@@ -147,6 +147,9 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
 
 void CDVDAudioCodecFFmpeg::Dispose()
 {
+#if defined(TARGET_PS5)
+  m_pcmDiagnostics.Finish();
+#endif
   av_frame_free(&m_pFrame);
   avcodec_free_context(&m_pCodecContext);
 }
@@ -244,6 +247,41 @@ void CDVDAudioCodecFFmpeg::GetData(DVDAudioFrame &frame)
   {
     frame.centerMixLevel = m_downmixInfo.center_mix_level;
   }
+#if defined(TARGET_PS5)
+  if (CServiceBroker::GetLogging().IsLogLevelLogged(LOGDEBUG))
+  {
+    m_pcmDiagnostics.Configure(frame.format.m_sampleRate, frame.format.m_channelLayout.Count(),
+                               static_cast<std::string>(frame.format.m_channelLayout), m_codecName);
+    const bool planar = frame.planes > 1;
+    switch (av_get_packed_sample_fmt(static_cast<AVSampleFormat>(m_pFrame->format)))
+    {
+      case AV_SAMPLE_FMT_U8:
+        m_pcmDiagnostics.Add<uint8_t>(frame.data, frame.nb_frames, planar);
+        break;
+      case AV_SAMPLE_FMT_S16:
+        m_pcmDiagnostics.Add<int16_t>(frame.data, frame.nb_frames, planar);
+        break;
+      case AV_SAMPLE_FMT_S32:
+        m_pcmDiagnostics.Add<int32_t>(frame.data, frame.nb_frames, planar);
+        break;
+      case AV_SAMPLE_FMT_S64:
+        m_pcmDiagnostics.Add<int64_t>(frame.data, frame.nb_frames, planar);
+        break;
+      case AV_SAMPLE_FMT_FLT:
+        m_pcmDiagnostics.Add<float>(frame.data, frame.nb_frames, planar);
+        break;
+      case AV_SAMPLE_FMT_DBL:
+        m_pcmDiagnostics.Add<double>(frame.data, frame.nb_frames, planar);
+        break;
+      default:
+        CLog::Log(LOGWARNING, "PS5 PCM diagnostic: unsupported decoded sample format {}",
+                  m_pFrame->format);
+        break;
+    }
+  }
+  else
+    m_pcmDiagnostics.Finish();
+#endif
 }
 
 int CDVDAudioCodecFFmpeg::GetData(uint8_t** dst)
@@ -291,6 +329,9 @@ int CDVDAudioCodecFFmpeg::GetData(uint8_t** dst)
 
 void CDVDAudioCodecFFmpeg::Reset()
 {
+#if defined(TARGET_PS5)
+  m_pcmDiagnostics.Finish();
+#endif
   if (m_pCodecContext) avcodec_flush_buffers(m_pCodecContext);
   m_eof = false;
 }

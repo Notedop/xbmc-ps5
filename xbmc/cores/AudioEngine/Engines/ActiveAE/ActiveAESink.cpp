@@ -17,6 +17,9 @@
 #include "utils/EndianSwap.h"
 #include "utils/MemUtils.h"
 #include "utils/log.h"
+#if defined(TARGET_PS5)
+#include "platform/ps5/audio/AudioFormatPS5.h"
+#endif
 
 #include <algorithm>
 #include <new> // for std::bad_alloc
@@ -90,7 +93,7 @@ bool CActiveAESink::HasPassthroughDevice()
     for (AEDeviceInfoList::iterator itt2 = itt->m_deviceInfoList.begin(); itt2 != itt->m_deviceInfoList.end(); ++itt2)
     {
       CAEDeviceInfo& info = *itt2;
-      if (info.m_deviceType != AE_DEVTYPE_PCM && !info.m_streamTypes.empty())
+      if (info.m_deviceType != AE_DEVTYPE_PCM && !info.m_onlyPCM && !info.m_streamTypes.empty())
         return true;
     }
   }
@@ -158,6 +161,12 @@ bool CActiveAESink::SupportsFormat(const std::string &device, AEAudioFormat &for
           }
 
           // check if samplerate is available
+#if defined(TARGET_PS5)
+          if (isRaw && dev.driver == "PS5")
+            return formatExists &&
+                   (format.m_streamInfo.m_sampleRate == 0 ||
+                    KODI::PLATFORM::PS5::SelectNativeAudioStreamPS5(format.m_streamInfo).has_value());
+#endif
           if (formatExists)
           {
             AESampleRateList::iterator itt4;

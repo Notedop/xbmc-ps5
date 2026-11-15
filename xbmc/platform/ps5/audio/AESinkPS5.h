@@ -8,30 +8,29 @@
 
 #pragma once
 
+#include "PcmChannelDiagnosticsPS5.h"
+#include "AudioFormatPS5.h"
 #include "cores/AudioEngine/Interfaces/AESink.h"
 #include "cores/AudioEngine/Utils/AEDeviceInfo.h"
 
 #include <cstdint>
 #include <memory>
 #include <string>
-#include <chrono>
-#include <vector>
+#include <optional>
 
 /*!
- * \brief Audio sink on top of libSceAudioOut (main port, 48 kHz, stereo).
+ * \brief HDMI PCM and IEC sink using the shared native Sys transport.
  *
  * The hardware port consumes fixed blocks of `grain` frames; sceAudioOutOutput()
- * blocks until the previously queued block has played, so writing to it paces
- * the ActiveAE sink thread the same way ALSA's blocking write does. With
- * kodi-multichannel the port is 8-channel (5.1/7.1 content); passthrough is a
- * follow-up.
+ * waits for queue capacity and paces the ActiveAE sink thread. AE owns sample
+ * conversion, channel remapping, encoding and IEC packing.
  */
 class CAESinkPS5 : public IAESink
 {
 public:
   const char* GetName() override { return "PS5"; }
 
-  CAESinkPS5() = default;
+  CAESinkPS5();
   ~CAESinkPS5() override;
 
   static void Register();
@@ -46,21 +45,18 @@ public:
   unsigned int AddPackets(uint8_t** data, unsigned int frames, unsigned int offset) override;
   void GetDelay(AEDelayStatus& status) override;
   void Drain() override;
+  void Flush() override;
 
 private:
-  bool Output(const uint8_t* block);
-  bool OpenPort(AEAudioFormat& format, bool eight);
-  bool OpenPassthroughPort(AEAudioFormat& format);
+  enum class Transport { NONE, PCM, IEC };
+  bool InitializePcm(AEAudioFormat& format);
+  bool InitializeBitstream(AEAudioFormat& format);
+  bool SendNullBursts(unsigned int milliseconds);
 
-  static constexpr unsigned int GRAIN_FRAMES = 1024; // ~21.3 ms at 48 kHz
-  static constexpr unsigned int QUEUE_DEPTH = 2; // blocks the port holds
-
-  int32_t m_handle{-1};
-  unsigned int m_channels{2};
-  unsigned int m_sampleRate{48000}; // 192000 for E-AC3 passthrough
-  unsigned int m_frameSize{0};
-  bool m_hbrSwap{false}; // 8-channel passthrough: words 2 and 3 swapped (FC/LFE slots)
-  std::vector<uint8_t> m_block; // one grain being assembled
-  unsigned int m_blockFrames{0}; // frames currently in m_block
-  std::chrono::steady_clock::time_point m_blockStarted{}; // when the playing block began
+  KODI::PLATFORM::PS5::CNativeAudioStreamPS5 m_stream;
+  Transport m_transport{Transport::NONE};
+  std::optional<KODI::PLATFORM::PS5::NativeAudioStreamFormat> m_format;
+  unsigned int m_frameBytes{0};
+  bool m_pending{false};
+  KODI::PLATFORM::PS5::CPcmChannelDiagnosticsPS5 m_pcmDiagnostics{"pcm-port"};
 };

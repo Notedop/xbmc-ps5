@@ -1,6 +1,6 @@
 pkgname=ps5-payload-sdk
 pkgver=git.b32801f7dacd
-pkgrel=1
+pkgrel=2
 pkgdesc="Pinned PS5 payload SDK with Kodi compiler-wrapper fixes and system import stubs"
 arch=('any')
 license=('GPLv3')
@@ -11,6 +11,7 @@ _sdk_commit=b32801f7dacd06210cb08b2f55d5e5dacdb58702
 source=("sdk::git+https://github.com/ps5-payload-dev/sdk.git#commit=${_sdk_commit}"
         "0001-compiler-response-files.patch"
         "check-sdk.py"
+        "libSceAvSetting.c"
         "libSceMbus.c"
         "libSceMediaFrameworkInterface.c"
         "libSceSaveData.c"
@@ -18,7 +19,8 @@ source=("sdk::git+https://github.com/ps5-payload-dev/sdk.git#commit=${_sdk_commi
         "libSceVideodec2.c")
 sha256sums=('SKIP'
             'e1c13e7fd0e7b4c8ca66a2780456a420efae3a772b188b18d97cdfbc04fabee9'
-            '9fc5127f2d2d672d195c64683785c37324bcf2a15883c5b0d48b370d87147ed6'
+            '91c7054d4ca1e5f6b2c62b3109a7d40bbb78ec370becb14892e04ea8774ed42a'
+            '20a8d2e7b1e8789006226ac9777af3bb56a660131656a78c01f18999012081da'
             '04b27d7ddd41124aab2aac437c5d8a7d9f34d7d23c9ab47d7fc44abccb345632'
             'debf8339fea7bf43be95a422a3939ac6b34012ca7b8be45f11ba84bb0f70baf0'
             'f13f4539439d39ac2eeafdf46c190fae9c43ca143ade3c8b221965b9102e02a3'

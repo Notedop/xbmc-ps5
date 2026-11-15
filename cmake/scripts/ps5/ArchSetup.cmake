@@ -107,6 +107,7 @@ endif()
 # headers; do not add a competing SDK archive here.
 set(SYSTEM_LDFLAGS -lSceNotification
         -lSceAudioOut
+        -lSceAvSetting
         -lScePad
         -lSceMbus
         -lSceUserService

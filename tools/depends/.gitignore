@@ -2,6 +2,7 @@
 /Makefile.include
 /Makefile.include.tmp
 /autom4te.cache/
+/xbmc-depends/
 /**/.gitignore
 /**/.configured-*
 /**/.installed-*

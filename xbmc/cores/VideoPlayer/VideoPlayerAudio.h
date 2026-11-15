@@ -18,6 +18,7 @@
 #include "threads/Thread.h"
 #include "utils/BitstreamStats.h"
 
+#include <atomic>
 #include <list>
 #include <mutex>
 #include <utility>
@@ -26,6 +27,7 @@
 class CVideoPlayer;
 class CDVDAudioCodec;
 class CDVDAudioCodec;
+class IAE;
 
 class CVideoPlayerAudio : public CThread, public IDVDStreamPlayerAudio
 {
@@ -51,7 +53,7 @@ public:
   {
     m_messageQueue.Put(pMsg, priority);
   }
-  void FlushMessages() override { m_messageQueue.Flush(); }
+  void FlushMessages() override;
 
   void SetDynamicRangeCompression(long drc) override { m_audioSink.SetDynamicRangeCompression(drc); }
   float GetDynamicRangeAmplification() const override { return 0.0f; }
@@ -76,10 +78,16 @@ protected:
 
   bool ProcessDecoderOutput(DVDAudioFrame &audioframe);
   void UpdatePlayerInfo();
-  void OpenStream(CDVDStreamInfo& hints, std::unique_ptr<CDVDAudioCodec> codec);
+  void OpenStream(CDVDStreamInfo& hints,
+                  std::unique_ptr<CDVDAudioCodec> codec,
+                  CAEStreamInfo::DataType streamType);
   //! Switch codec if needed. Called when the sample rate gotten from the
   //! codec changes, in which case we may want to switch passthrough on/off.
   bool SwitchCodecIfNeeded();
+#if defined(TARGET_PS5)
+  void QueueAudioReconfigure();
+  void ReconfigureAudio(DVDAudioFrame& audioframe);
+#endif
   void SetSyncType(bool passthrough);
 
   CDVDMessageQueue m_messageQueue;
@@ -87,6 +95,7 @@ protected:
 
   // holds stream information for current playing stream
   CDVDStreamInfo m_streaminfo;
+  CAEStreamInfo::DataType m_passthroughStreamType = CAEStreamInfo::STREAM_TYPE_NULL;
 
   double m_audioClock;
 
@@ -118,7 +127,10 @@ protected:
   SInfo            m_info;
 
   bool m_displayReset = false;
+#if defined(TARGET_PS5)
+  IAE* m_configurationAudioEngine = nullptr;
+  std::atomic<bool> m_audioReconfigurePending{false};
+#endif
   unsigned int m_disconAdjustTimeMs = 50; // maximum sync-off before adjusting
   int m_disconAdjustCounter = 0;
 };
-

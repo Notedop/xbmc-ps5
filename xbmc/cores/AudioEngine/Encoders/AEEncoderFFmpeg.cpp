@@ -44,7 +44,8 @@ bool CAEEncoderFFmpeg::IsCompatible(const AEAudioFormat& format)
 
   bool match = (
     format.m_dataFormat == m_CurrentFormat.m_dataFormat &&
-    format.m_sampleRate == m_CurrentFormat.m_sampleRate
+    format.m_sampleRate == m_CurrentFormat.m_sampleRate &&
+    format.m_streamInfo.m_type == m_CurrentFormat.m_streamInfo.m_type
   );
 
   if (match)
@@ -97,9 +98,14 @@ bool CAEEncoderFFmpeg::Initialize(AEAudioFormat& format, bool allow_planar_input
     codec = avcodec_find_encoder(m_CodecID);
     if (!codec)
     {
+#if defined(TARGET_PS5)
+      CLog::Log(LOGERROR, "CAEEncoderFFmpeg: selected EAC3 encoder unavailable; no implicit fallback");
+      return false;
+#else
       CLog::Log(LOGWARNING,
                 "CAEEncoderFFmpeg::Initialize - EAC3 encoder not available, falling back to AC3");
       format.m_streamInfo.m_type = CAEStreamInfo::STREAM_TYPE_AC3;
+#endif
     }
   }
 
@@ -380,4 +386,3 @@ double CAEEncoderFFmpeg::GetDelay(unsigned int bufferSize)
 
   return ((double)frames + ((double)bufferSize * m_OutputRatio)) * m_SampleRateMul;
 }
-

@@ -178,9 +178,12 @@ class SharedTitleTest(unittest.TestCase):
         installed = self.directory / "installed-sdk/target/lib"
         with patch.object(MODULE, "sdk_provider", return_value=Path("manifest.json")) as describe:
             self.assertEqual(SDK_TITLE_PROVIDERS(self.app, installed),
-                             [Path("manifest.json")] * 4)
-        self.assertEqual(describe.call_count, 4)
+                             [Path("manifest.json")] * 5)
+        self.assertEqual(describe.call_count, 5)
         expected = (
+            ("libSceAvSetting", "libSceAvSetting", 0x101,
+             ("sceAvSettingInit", "sceAvSettingGetHdmiRawEdid",
+              "sceAvSettingGetHdmiConnectDisconnectNum")),
             ("libSceUsbStorage", "libSceUsbStorageForShellUI", 0x100,
              ("sceUsbStorageInit", "sceUsbStorageTerm",
               "_ZN23sceAutoMounterIpcClient14requestUnmountEPKc")),

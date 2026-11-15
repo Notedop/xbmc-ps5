@@ -26,6 +26,12 @@
 #include "utils/log.h"
 #include "windowing/WinSystem.h"
 
+#if defined(TARGET_PS5)
+#include "platform/ps5/PlatformPS5.h"
+#include "platform/ps5/audio/AudioFormatPS5.h"
+#include "platform/ps5/audio/AudioCapabilitiesPS5.h"
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <memory>
@@ -703,6 +709,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           msg->Reply(CActiveAEControlProtocol::ACC);
           return;
         case CActiveAEControlProtocol::DEVICECHANGE:
+#if !defined(TARGET_PS5)
           time_t now;
           time(&now);
           CLog::Log(LOGDEBUG,"CActiveAE - device change event");
@@ -717,6 +724,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
             return;
           }
           m_extLastDeviceChange.push(now);
+#endif
           UnconfigureSink();
           m_controlPort.PurgeOut(CActiveAEControlProtocol::DEVICECHANGE);
           m_sink.EnumerateSinkList(true, "");
@@ -1252,6 +1260,32 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
   ApplySettingsToFormat(m_sinkRequestFormat, m_settings, (int*)&m_mode);
   m_extKeepConfig = 0ms;
 
+#if defined(TARGET_PS5)
+  // Establish the exact encoder before opening its IEC carrier.
+  if (m_mode == MODE_TRANSCODE &&
+      (!m_encoder || m_encoderFormat.m_streamInfo.m_type != m_sinkRequestFormat.m_streamInfo.m_type))
+  {
+    delete m_encoder;
+    m_encoder = new CAEEncoderFFmpeg();
+    AEAudioFormat encoderFormat = inputFormat;
+    encoderFormat.m_dataFormat = AE_FMT_FLOATP;
+    encoderFormat.m_sampleRate = 48000;
+    encoderFormat.m_streamInfo.m_type = m_sinkRequestFormat.m_streamInfo.m_type;
+    if (!m_encoder->Initialize(encoderFormat, true) ||
+        encoderFormat.m_streamInfo.m_type != m_sinkRequestFormat.m_streamInfo.m_type)
+    {
+      CLog::Log(LOGERROR, "ActiveAE: PS5 transcode encoder failed or changed the selected codec");
+      delete m_encoder;
+      m_encoder = nullptr;
+      m_extError = true;
+      return;
+    }
+    m_encoderFormat = encoderFormat;
+    if (m_encoderBuffers)
+      m_discardBufferPools.push_back(std::move(m_encoderBuffers));
+  }
+#endif
+
   std::string device = (m_sinkRequestFormat.m_dataFormat == AE_FMT_RAW) ? m_settings.passthroughdevice : m_settings.device;
 
   const AESinkDevice dev = CAESinkFactory::ParseDevice(device);
@@ -1262,6 +1296,10 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
       m_currDevice.compare(dev.name) != 0 || m_settings.driver.compare(dev.driver) != 0)
   {
     FlushEngine();
+#if defined(TARGET_PS5)
+    if (m_extError)
+      return;
+#endif
     if (!InitSink())
       return;
     m_settings.driver = dev.driver;
@@ -1353,7 +1391,14 @@ void CActiveAE::Configure(AEAudioFormat *desiredFmt)
       if (!m_encoder)
       {
         m_encoder = new CAEEncoderFFmpeg();
-        m_encoder->Initialize(outputFormat, true);
+        if (!m_encoder->Initialize(outputFormat, true))
+        {
+          CLog::Log(LOGERROR, "ActiveAE: failed to initialize transcode encoder");
+          delete m_encoder;
+          m_encoder = nullptr;
+          m_extError = true;
+          return;
+        }
         m_encoderFormat = outputFormat;
       }
       else
@@ -1671,7 +1716,11 @@ void CActiveAE::FlushEngine(bool discardOutput)
     AEAudioFormat encFormat = m_encoderFormat;
     delete m_encoder;
     m_encoder = new CAEEncoderFFmpeg();
-    if (m_encoder->Initialize(encFormat, true))
+    if (m_encoder->Initialize(encFormat, true)
+#if defined(TARGET_PS5)
+        && encFormat.m_streamInfo.m_type == m_encoderFormat.m_streamInfo.m_type
+#endif
+    )
     {
       m_encoderFormat = encFormat;
     }
@@ -1800,6 +1849,36 @@ void CActiveAE::ConfigureLowLatency()
              m_settings.lowLatencyMode, m_initialTargetBufferLevel * 1000.0f, resample);
 }
 
+#if defined(TARGET_PS5)
+bool CActiveAE::SelectTranscodeFormatPS5(const AudioSettings& settings, AEAudioFormat& format)
+{
+  using namespace KODI::PLATFORM::PS5;
+  const auto& platform = static_cast<const CPlatformPS5&>(CServiceBroker::GetPlatform());
+  for (const auto type : {CAEStreamInfo::STREAM_TYPE_EAC3, CAEStreamInfo::STREAM_TYPE_AC3})
+  {
+    const bool eac3 = type == CAEStreamInfo::STREAM_TYPE_EAC3;
+    AEAudioFormat candidate;
+    candidate.m_dataFormat = AE_FMT_RAW;
+    candidate.m_sampleRate = 48000;
+    candidate.m_channelLayout = AE_CH_LAYOUT_2_0;
+    candidate.m_streamInfo.m_channels = 2;
+    candidate.m_streamInfo.m_sampleRate = 48000;
+    candidate.m_streamInfo.m_type = type;
+    const auto selected = SelectNativeAudioStreamPS5(candidate.m_streamInfo);
+    if (selected &&
+        platform.GetAudioPolicyDecision(selected->codec,
+            settings.passthrough && settings.config != AE_CONFIG_FIXED, true).enabled &&
+        avcodec_find_encoder(eac3 ? AV_CODEC_ID_EAC3 : AV_CODEC_ID_AC3) &&
+        m_sink.SupportsFormat(settings.passthroughdevice, candidate))
+    {
+      format = candidate;
+      return true;
+    }
+  }
+  return false;
+}
+#endif
+
 void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
                                       const AudioSettings& settings,
                                       int* mode)
@@ -1807,6 +1886,13 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
   int oldMode = m_mode;
   if (mode)
     *mode = MODE_PCM;
+#if defined(TARGET_PS5)
+  AEAudioFormat transcodeFormat;
+  const bool canTranscode = settings.channels <= AE_CH_LAYOUT_2_0 &&
+      settings.passthrough && settings.ac3transcode && !m_streams.empty() &&
+      (format.m_channelLayout.Count() > 2 || settings.stereoupmix) &&
+      SelectTranscodeFormatPS5(settings, transcodeFormat);
+#endif
 
   // raw pass through
   if (format.m_dataFormat == AE_FMT_RAW)
@@ -1815,6 +1901,11 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
       *mode = MODE_RAW;
   }
   // transcode
+#if defined(TARGET_PS5)
+  else if (canTranscode)
+  {
+    format = transcodeFormat;
+#else
   else if (settings.channels <= AE_CH_LAYOUT_2_0 && // no multichannel pcm
            settings.passthrough &&
            settings.ac3passthrough &&
@@ -1830,6 +1921,7 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
     format.m_streamInfo.m_type = CAEStreamInfo::STREAM_TYPE_EAC3;
     if (!settings.eac3passthrough || !m_sink.SupportsFormat(settings.passthroughdevice, format))
       format.m_streamInfo.m_type = CAEStreamInfo::STREAM_TYPE_AC3;
+#endif
     if (mode)
       *mode = MODE_TRANSCODE;
   }
@@ -1907,6 +1999,14 @@ void CActiveAE::ApplySettingsToFormat(AEAudioFormat& format,
                 format.m_sampleRate);
     }
 
+#if defined(TARGET_PS5)
+    // AUTO must not retain more speakers than the user has configured.
+    const CAEChannelInfo configuredLayout(static_cast<AEStdChLayout>(
+        std::clamp(settings.channels, int(AE_CH_LAYOUT_2_0), int(AE_CH_LAYOUT_7_1))));
+    if (format.m_channelLayout.Count() > configuredLayout.Count())
+      format.m_channelLayout.ResolveChannels(configuredLayout);
+#endif
+
     // sinks may not support mono
     if (format.m_channelLayout.Count() == 1)
     {
@@ -1920,9 +2020,13 @@ bool CActiveAE::NeedReconfigureBuffers()
   AEAudioFormat newFormat = GetInputFormat();
   ApplySettingsToFormat(newFormat, m_settings);
 
+#if defined(TARGET_PS5)
+  return !CompareFormat(newFormat, m_sinkRequestFormat);
+#else
   return newFormat.m_dataFormat != m_sinkRequestFormat.m_dataFormat ||
       newFormat.m_channelLayout != m_sinkRequestFormat.m_channelLayout ||
       newFormat.m_sampleRate != m_sinkRequestFormat.m_sampleRate;
+#endif
 }
 
 bool CActiveAE::NeedReconfigureSink()
@@ -2883,12 +2987,30 @@ void CActiveAE::LoadSettings()
   m_settings.passthrough = m_settings.config == AE_CONFIG_FIXED ? false : settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH);
   if (!m_sink.HasPassthroughDevice())
     m_settings.passthrough = false;
+#if defined(TARGET_PS5)
+  using KODI::PLATFORM::PS5::AudioCodec;
+  const auto& platform = static_cast<const CPlatformPS5&>(CServiceBroker::GetPlatform());
+  const auto enabled = [&platform, this](AudioCodec codec)
+  {
+    return platform.GetAudioPolicyDecision(codec, m_settings.passthrough, true).enabled;
+  };
+  m_settings.ac3passthrough = enabled(AudioCodec::AC3);
+  m_settings.eac3passthrough = enabled(AudioCodec::EAC3);
+  m_settings.truehdpassthrough = enabled(AudioCodec::TRUEHD);
+  m_settings.dtspassthrough = enabled(AudioCodec::DTS);
+  m_settings.dtshdpassthrough = enabled(AudioCodec::DTSHD);
+#else
   m_settings.ac3passthrough = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_AC3PASSTHROUGH);
-  m_settings.ac3transcode = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_AC3TRANSCODE);
   m_settings.eac3passthrough = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_EAC3PASSTHROUGH);
   m_settings.truehdpassthrough = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_TRUEHDPASSTHROUGH);
   m_settings.dtspassthrough = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_DTSPASSTHROUGH);
   m_settings.dtshdpassthrough = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_DTSHDPASSTHROUGH);
+#endif
+#if defined(TARGET_PS5)
+  m_settings.ac3transcode = settings->GetBool("audiooutput.ps5transcode");
+#else
+  m_settings.ac3transcode = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_AC3TRANSCODE);
+#endif
   m_settings.usesdtscorefallback =
       settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_DTSHDCOREFALLBACK);
 
@@ -3029,6 +3151,7 @@ void CActiveAE::EnumerateOutputDevices(AEDeviceList &devices, bool passthrough)
 void CActiveAE::OnSettingsChange()
 {
   m_controlPort.SendOutMessage(CActiveAEControlProtocol::RECONFIGURE);
+  m_audioConfigurationEvents.Publish(AEAudioConfigurationChanged{});
 }
 
 bool CActiveAE::SupportsRaw(AEAudioFormat &format)
@@ -3041,6 +3164,16 @@ bool CActiveAE::SupportsRaw(AEAudioFormat &format)
   if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_AUDIOOUTPUT_CONFIG) == AE_CONFIG_FIXED)
     return false;
 
+#if defined(TARGET_PS5)
+  const auto selected =
+      KODI::PLATFORM::PS5::SelectNativeAudioStreamPS5(format.m_streamInfo);
+  if (!selected || !selected->carrier.qualified)
+    return false;
+  const auto& platform = static_cast<const CPlatformPS5&>(CServiceBroker::GetPlatform());
+  if (!platform.GetAudioPolicyDecision(selected->codec, true,
+                                       format.m_dataFormat == AE_FMT_RAW).enabled)
+    return false;
+#else
   // check if the format is enabled in settings
   if (format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_AC3 && !m_settings.ac3passthrough)
     return false;
@@ -3060,8 +3193,18 @@ bool CActiveAE::SupportsRaw(AEAudioFormat &format)
     return false;
   if (format.m_streamInfo.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA && !m_settings.dtshdpassthrough)
     return false;
+#endif
 
-  if (!m_sink.SupportsFormat(CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGHDEVICE), format))
+#if defined(TARGET_PS5)
+  // The hidden setting can still name the old PCM device after native activation.
+  const auto passthroughDevice = m_sink.ValidateOuputDevice(
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+          CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGHDEVICE), true);
+#else
+  const auto passthroughDevice = CServiceBroker::GetSettingsComponent()->GetSettings()->GetString(
+      CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGHDEVICE);
+#endif
+  if (!m_sink.SupportsFormat(passthroughDevice, format))
     return false;
 
   return true;
@@ -3069,7 +3212,13 @@ bool CActiveAE::SupportsRaw(AEAudioFormat &format)
 
 bool CActiveAE::UsesDtsCoreFallback()
 {
+#if defined(TARGET_PS5)
+  // The decoder notification can arrive before AE processes its queued reconfiguration.
+  return CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool(
+      CSettings::SETTING_AUDIOOUTPUT_DTSHDCOREFALLBACK);
+#else
   return m_settings.usesdtscorefallback;
+#endif
 }
 
 bool CActiveAE::SupportsSilenceTimeout()
@@ -3083,6 +3232,9 @@ bool CActiveAE::HasStereoAudioChannelCount()
   const std::string device = settings->GetString(CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE);
   int numChannels = (m_sink.GetDeviceType(device) == AE_DEVTYPE_IEC958) ? AE_CH_LAYOUT_2_0 : settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS);
   bool passthrough = settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CONFIG) == AE_CONFIG_FIXED ? false : settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH);
+#if defined(TARGET_PS5)
+  passthrough = passthrough && m_sink.HasPassthroughDevice();
+#endif
   return numChannels == AE_CH_LAYOUT_2_0 && !passthrough;
 }
 
@@ -3119,7 +3271,12 @@ bool CActiveAE::IsSettingVisible(const std::string &settingId)
   }
   else if (settingId == CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH)
   {
+#if defined(TARGET_PS5)
+    // Keep the user's master policy visible without advertising an unverified RAW sink.
+    if (CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_AUDIOOUTPUT_CONFIG) != AE_CONFIG_FIXED)
+#else
     if (m_sink.HasPassthroughDevice() && CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_AUDIOOUTPUT_CONFIG) != AE_CONFIG_FIXED)
+#endif
       return true;
   }
   else if (settingId == CSettings::SETTING_AUDIOOUTPUT_DTSPASSTHROUGH)
@@ -3170,14 +3327,28 @@ bool CActiveAE::IsSettingVisible(const std::string &settingId)
         CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS) > AE_CH_LAYOUT_2_0)
     return true;
   }
-  else if (settingId == CSettings::SETTING_AUDIOOUTPUT_AC3TRANSCODE)
+  else if (settingId == CSettings::SETTING_AUDIOOUTPUT_AC3TRANSCODE
+#if defined(TARGET_PS5)
+           || settingId == "audiooutput.ps5transcode"
+#endif
+  )
   {
     const std::shared_ptr<CSettings> settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+#if defined(TARGET_PS5)
+    AudioSettings current{};
+    current.config = settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CONFIG);
+    current.passthrough = settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGH);
+    current.passthroughdevice = settings->GetString(CSettings::SETTING_AUDIOOUTPUT_PASSTHROUGHDEVICE);
+    AEAudioFormat target;
+    return settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS) <= AE_CH_LAYOUT_2_0 &&
+           SelectTranscodeFormatPS5(current, target);
+#else
     if (m_sink.HasPassthroughDevice() &&
         settings->GetBool(CSettings::SETTING_AUDIOOUTPUT_AC3PASSTHROUGH) &&
         settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CONFIG) != AE_CONFIG_FIXED &&
         (settings->GetInt(CSettings::SETTING_AUDIOOUTPUT_CHANNELS) <= AE_CH_LAYOUT_2_0 || m_sink.GetDeviceType(settings->GetString(CSettings::SETTING_AUDIOOUTPUT_AUDIODEVICE)) == AE_DEVTYPE_IEC958))
       return true;
+#endif
   }
   return false;
 }
@@ -3276,6 +3447,9 @@ void CActiveAE::KeepConfiguration(unsigned int millis)
 void CActiveAE::DeviceChange()
 {
   m_controlPort.SendOutMessage(CActiveAEControlProtocol::DEVICECHANGE);
+#if defined(TARGET_PS5)
+  m_audioConfigurationEvents.Publish(AEAudioConfigurationChanged{});
+#endif
 }
 
 void CActiveAE::DefaultDeviceChange()

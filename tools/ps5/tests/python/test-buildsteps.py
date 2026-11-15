@@ -45,7 +45,7 @@ class BuildstepTests(unittest.TestCase):
         environment = {key: value for key, value in os.environ.items()
                        if not key.startswith("PS5_") and key not in
                        ("BUILD", "BUILD_TYPE", "WORKSPACE", "WORK", "APP_TEMPLATE",
-                        "NATIVE", "Configuration", "XBMC_DEPENDS_ROOT")}
+                        "NATIVE", "Configuration", "XBMC_DEPENDS_ROOT", "TARBALLS")}
         self.env = {**environment, "WORKSPACE": str(self.root),
                     "PATH": str(self.bin) + os.pathsep + os.defpath,
                     "HOME": str(self.root / "home"),
@@ -75,6 +75,19 @@ class BuildstepTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(calls[0]["env"]["NATIVE"],
                          prefix + "/x86_64-linux-gnu-native")
+
+    def test_tarball_cache_defaults_to_workspace_and_preserves_overrides(self):
+        for selected in ("", str(self.root / "download cache"), "/opt/existing-cache"):
+            with self.subTest(cache=selected):
+                result, calls = self.run_step("configure-depends", TARBALLS=selected)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                expected = selected or str(self.root / "build/ps5-tarballs")
+                self.assertIn("--with-tarballs=" + expected, calls[-1]["argv"])
+                self.assertEqual(calls[-1]["env"]["TARBALLS"], expected)
+        result, calls = self.run_step("configure-depends")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--with-tarballs=" + str(self.root / "build/ps5-tarballs"),
+                      calls[-1]["argv"])
 
     def test_setup_delegates_in_order_and_preserves_choices(self):
         result, calls = self.run_step("prepare-depends", "STEP=opengl")

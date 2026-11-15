@@ -1,0 +1,32 @@
+diff --git a/libjpeg-turbo/PKGBUILD b/libjpeg-turbo/PKGBUILD
+--- a/libjpeg-turbo/PKGBUILD
++++ b/libjpeg-turbo/PKGBUILD
+@@ -14,3 +14,3 @@
+ prepare() {
+-    export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
++    export PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk}"
+ }
+diff --git a/freetype/PKGBUILD b/freetype/PKGBUILD
+--- a/freetype/PKGBUILD
++++ b/freetype/PKGBUILD
+@@ -16,3 +16,3 @@
+ prepare() {
+-    export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
++    export PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk}"
+ }
+diff --git a/harfbuzz/PKGBUILD b/harfbuzz/PKGBUILD
+--- a/harfbuzz/PKGBUILD
++++ b/harfbuzz/PKGBUILD
+@@ -15,3 +15,3 @@
+ prepare() {
+-    export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
++    export PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk}"
+ }
+diff --git a/fontconfig/PKGBUILD b/fontconfig/PKGBUILD
+--- a/fontconfig/PKGBUILD
++++ b/fontconfig/PKGBUILD
+@@ -15,3 +15,3 @@
+ prepare() {
+-    export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
++    export PS5_PAYLOAD_SDK="${PS5_PAYLOAD_SDK:-/opt/ps5-payload-sdk}"
+ }

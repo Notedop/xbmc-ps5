@@ -2,6 +2,7 @@
 # Shared environment for the PS5 buildsteps.
 WORKSPACE="${WORKSPACE:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd -P)}"
 XBMC_PLATFORM_DIR=ps5
+export TARBALLS="${TARBALLS:-$WORKSPACE/build/ps5-tarballs}"
 . "$WORKSPACE/tools/buildsteps/defaultenv"
 set -euo pipefail
 

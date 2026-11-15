@@ -89,7 +89,8 @@ older or manually customized SDK, choose a new empty absolute
 
 Pacbrew separately supplies the homebrew libraries and cannot replace the pinned
 SDK. Setup applies checked-in source-location fixes to its recipes without
-changing their archive checksums, and uses a UTF-8 locale for source extraction.
+changing their archive checksums, preserves the selected `PS5_PAYLOAD_SDK` in
+recipes that otherwise reset it, and uses a UTF-8 locale for source extraction.
 Pacbrew and native-app template revisions come from
 `tools/ps5/dependency-manifest.json`; there is no fallback to a moving branch.
 Setup preserves differently pinned cached checkouts and stops rather than
@@ -213,7 +214,7 @@ Shared buildstep overrides:
 | `BUILD` | `build/ps5-release` |
 | `BUILD_TYPE` | `$Configuration` |
 | `XBMC_DEPENDS_ROOT` | `tools/depends/xbmc-depends` |
-| `TARBALLS` | `/opt/xbmc-tarballs`; choose a writable download cache |
+| `TARBALLS` | `build/ps5-tarballs`; override for a shared writable download cache |
 | `NATIVE` | `$XBMC_DEPENDS_ROOT/x86_64-linux-gnu-native` |
 | `PS5_PAYLOAD_SDK` | `/opt/ps5-payload-sdk` |
 | `PS5_OPENGL_PREFIX` | `/opt/ps5-opengl-gl46` |

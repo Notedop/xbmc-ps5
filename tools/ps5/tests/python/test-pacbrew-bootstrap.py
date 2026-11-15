@@ -11,7 +11,9 @@ import unittest
 
 
 HERE = ps5_test_paths.HERE
-PATCHES = ("pacbrew-libminizip-source.patch", "pacbrew-lua-source.patch")
+PATCHES = ("pacbrew-libminizip-source.patch", "pacbrew-lua-source.patch",
+           "pacbrew-sdk-prefix.patch")
+SDK_RECIPES = ("libjpeg-turbo", "freetype", "harfbuzz", "fontconfig")
 CHECKSUM = "bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
 LUA_CHECKSUM = "7d5ea1b9cb6aa0b59ca3dde1c6adcb57ef83a1ba8e5432c0ecd06bf439b3ad88"
 
@@ -46,6 +48,14 @@ class PacbrewBootstrapTests(unittest.TestCase):
             'source=("https://www.lua.org/ftp/lua-$pkgver.tar.gz")\n'
             f"sha256sums=('{LUA_CHECKSUM}')\ngroups=('ps5-payload-dev')\n"
             "makedepends=('ps5-payload-sdk' 'ps5-payload-openlibm')\n")
+        for name in SDK_RECIPES:
+            recipe = self.repo / name / "PKGBUILD"
+            recipe.parent.mkdir()
+            recipe.write_text(
+                f"pkgname=ps5-payload-{name}\nsha256sums=('preserve-checksum')\n\n"
+                "prepare() {\n"
+                "    export PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk\n"
+                "}\n")
         (self.repo / "ci-libs.sh").write_text("PKGS=(sdk libminizip lua)\n")
         subprocess.run(["git", "init", "--quiet", str(self.repo)], check=True)
         self.bin = self.root / "bin"
@@ -96,6 +106,36 @@ class PacbrewBootstrapTests(unittest.TestCase):
         self.assertIn("sdk (skipped)", result.stdout)
         self.assertNotIn("BUILD_REACHED", result.stdout)
         self.assertIn("https://sources.buildroot.net/lua/", self.lua.read_text())
+
+    def test_sdk_prefix_fix_is_repeatable_and_preserves_selected_prefix(self):
+        for _ in range(2):
+            result = self.run_bootstrap("sdk", "sdk")
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in SDK_RECIPES:
+                recipe = self.repo / name / "PKGBUILD"
+                self.assertIn("sha256sums=('preserve-checksum')", recipe.read_text())
+                for selected in ("", "/opt/ps5-payload-sdk-kodi", str(self.root / "SDK with spaces")):
+                    with self.subTest(recipe=name, prefix=selected):
+                        prepared = subprocess.run(
+                            ["bash", "-c",
+                             'source "$1"; prepare; printf "%s" "$PS5_PAYLOAD_SDK"',
+                             "recipe", str(recipe)],
+                            env={**os.environ, "PS5_PAYLOAD_SDK": selected},
+                            text=True, capture_output=True)
+                        self.assertEqual(prepared.returncode, 0, prepared.stderr)
+                        self.assertEqual(prepared.stdout, selected or "/opt/ps5-payload-sdk")
+
+    def test_incompatible_sdk_recipe_stops_before_building(self):
+        for name in SDK_RECIPES:
+            recipe = self.repo / name / "PKGBUILD"
+            original = recipe.read_text()
+            recipe.write_text("unrecognized SDK recipe\n")
+            with self.subTest(recipe=name):
+                result = self.run_bootstrap()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("BUILD_REACHED", result.stdout)
+                self.assertEqual(recipe.read_text(), "unrecognized SDK recipe\n")
+            recipe.write_text(original)
 
 
 if __name__ == "__main__":

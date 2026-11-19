@@ -54,7 +54,7 @@ struct CActiveAE
   } m_sink;
   struct { int GetWaterLevel() { return 1; } } m_stats;
   void ApplySettingsToFormat(AEAudioFormat&, const AudioSettings&, int*);
-  bool SelectTranscodeFormatPS5(const AudioSettings&, AEAudioFormat&) { return false; }
+  bool SelectTranscodeFormat(const AudioSettings&, AEAudioFormat&) { return false; }
 };
 APPLY_SETTINGS
 

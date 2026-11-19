@@ -55,6 +55,8 @@ struct CActiveAE
   CEventSource<AEAudioConfigurationChanged> m_audioConfigurationEvents;
   struct Settings { bool usesdtscorefallback = false; } m_settings;
   auto& AudioConfigurationEvents() { return m_audioConfigurationEvents; }
+  bool liveConfiguration = false;
+  bool SupportsAudioConfigurationChanges() { return liveConfiguration; }
   void OnSettingsChange();
   void DeviceChange();
   bool UsesDtsCoreFallback();
@@ -166,11 +168,12 @@ void consume(CVideoPlayerAudio& player, DVDAudioFrame& frame)
     if (msg->type == CDVDMsg::PLAYER_AUDIO_RECONFIGURE)
       player.ReconfigureAudio(frame);
 }
-#if defined(TARGET_PS5)
+#if defined(MANAGED_AUDIO_TEST)
 int main()
 {
   using T = CAEStreamInfo;
   auto& engine = CServiceBroker::engine;
+  engine.liveConfiguration = true;
   CVideoPlayerAudio player;
   DVDAudioFrame frame{reinterpret_cast<void*>(1), 10, 2};
   player.OnStartup();
@@ -377,7 +380,7 @@ class AudioReconfigureTest(unittest.TestCase):
                 path.write_text(text)
             compiler = shutil.which("clang++") or shutil.which("g++")
             self.assertIsNotNone(compiler, "C++ compiler required")
-            defines = ["-DTARGET_PS5"] if ps5 else []
+            defines = ["-DMANAGED_AUDIO_TEST"] if ps5 else []
             result = subprocess.run(
                 [compiler, "-std=c++20", *defines, "-Wall", "-Wextra", "-Werror",
                  "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-g",

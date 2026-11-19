@@ -11,8 +11,11 @@
 #include "cores/AudioEngine/Utils/AEChannelInfo.h"
 #include "cores/AudioEngine/Utils/AEStreamInfo.h"
 
+#include <functional>
 #include <string>
 #include <vector>
+
+struct AEAudioFormat;
 
 typedef std::vector<unsigned int> AESampleRateList;
 typedef std::vector<enum AEDataFormat> AEDataFormatList;
@@ -39,6 +42,13 @@ public:
   AESampleRateList m_sampleRates;	/* the samplerates the device is capable of rendering */
   AEDataFormatList m_dataFormats;	/* the dataformats the device is capable of rendering */
   AEDataTypeList m_streamTypes;
+
+  // Optional live RAW policy/format check; zero source rate denotes a codec-only query.
+  // Carrier rates need not appear in the PCM rate list.
+  std::function<bool(const AEAudioFormat&)> m_supportsRaw;
+  AEDataTypeList m_transcodeFormats; // Preferred order; empty retains legacy selection/fallback.
+  std::string m_transcodeSetting;
+  bool m_supportsAudioConfigurationChanges{false};
 
   bool m_wantsIECPassthrough;           /* if sink supports passthrough encapsulation is done when set to true */
 

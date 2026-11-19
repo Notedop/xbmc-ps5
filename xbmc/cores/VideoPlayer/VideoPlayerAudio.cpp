@@ -206,23 +206,27 @@ void CVideoPlayerAudio::CloseStream(bool bWaitForBuffers)
 
 void CVideoPlayerAudio::OnStartup()
 {
-#if defined(TARGET_PS5)
   m_configurationAudioEngine = CServiceBroker::GetActiveAE();
   if (!m_configurationAudioEngine)
   {
     CLog::Log(LOGERROR, "CVideoPlayerAudio: cannot subscribe to audio configuration without AE");
     return;
   }
+  if (!m_configurationAudioEngine->SupportsAudioConfigurationChanges())
+  {
+    m_configurationAudioEngine = nullptr;
+    return;
+  }
   m_configurationAudioEngine->AudioConfigurationEvents().Subscribe(
       this, [this](const AEAudioConfigurationChanged&) { QueueAudioReconfigure(); });
   // Cover settings changes between initial codec selection and subscription.
   QueueAudioReconfigure();
-#endif
 }
 
-#if defined(TARGET_PS5)
 void CVideoPlayerAudio::QueueAudioReconfigure()
 {
+  if (!m_configurationAudioEngine)
+    return;
   if (!m_audioReconfigurePending.exchange(true))
   {
     if (MSGQ_IS_ERROR(m_messageQueue.Put(
@@ -250,7 +254,6 @@ void CVideoPlayerAudio::ReconfigureAudio(DVDAudioFrame& audioframe)
   UpdatePlayerInfo();
   m_messageParent.Put(std::make_shared<CDVDMsg>(CDVDMsg::PLAYER_AVCHANGE));
 }
-#endif
 
 void CVideoPlayerAudio::UpdatePlayerInfo()
 {
@@ -500,12 +503,10 @@ void CVideoPlayerAudio::Process()
     {
       m_displayReset = true;
     }
-#if defined(TARGET_PS5)
     else if (pMsg->IsType(CDVDMsg::PLAYER_AUDIO_RECONFIGURE))
     {
       ReconfigureAudio(audioframe);
     }
-#endif
   }
 }
 
@@ -680,14 +681,12 @@ void CVideoPlayerAudio::SetSyncType(bool passthrough)
 
 void CVideoPlayerAudio::OnExit()
 {
-#if defined(TARGET_PS5)
   if (m_configurationAudioEngine)
   {
     m_configurationAudioEngine->AudioConfigurationEvents().Unsubscribe(this);
     m_configurationAudioEngine = nullptr;
   }
   m_audioReconfigurePending = false;
-#endif
 #ifdef TARGET_WINDOWS
   CoUninitialize();
 #endif
@@ -714,11 +713,9 @@ void CVideoPlayerAudio::Flush(bool sync)
 void CVideoPlayerAudio::FlushMessages()
 {
   m_messageQueue.Flush();
-#if defined(TARGET_PS5)
   // Flush may discard the coalesced policy message.
   m_audioReconfigurePending = false;
   QueueAudioReconfigure();
-#endif
 }
 
 bool CVideoPlayerAudio::AcceptsData() const
@@ -752,10 +749,9 @@ bool CVideoPlayerAudio::SwitchCodecIfNeeded()
   }
 
   bool needsReopen = codec->NeedPassthrough() != m_pAudioCodec->NeedPassthrough();
-#if defined(TARGET_PS5)
-  if (codec->NeedPassthrough() && streamType != m_passthroughStreamType)
+  if (m_configurationAudioEngine && codec->NeedPassthrough() &&
+      streamType != m_passthroughStreamType)
     needsReopen = true;
-#endif
   if (!needsReopen)
   {
     // passthrough state has not changed

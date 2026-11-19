@@ -63,6 +63,25 @@ void CAESinkPS5::EnumerateDevicesEx(AEDeviceInfoList& list, bool force)
   info.m_deviceType = AE_DEVTYPE_HDMI;
   info.m_wantsIECPassthrough = true;
   info.m_onlyPCM = false;
+  info.m_transcodeFormats = {CAEStreamInfo::STREAM_TYPE_EAC3, CAEStreamInfo::STREAM_TYPE_AC3};
+  info.m_transcodeSetting = "audiooutput.ps5transcode";
+  info.m_supportsAudioConfigurationChanges = true;
+  info.m_supportsRaw = [](const AEAudioFormat& format)
+  {
+    auto source = format.m_streamInfo;
+    if (source.m_sampleRate == 0)
+    {
+      // Settings queries name a codec without supplying an actual source stream.
+      source.m_sampleRate = 48000;
+      source.m_dtsPeriod = source.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA ? 8192 : 2048;
+    }
+    const auto selected = SelectNativeAudioStreamPS5(source);
+    if (!selected)
+      return false;
+    const auto& platform = static_cast<const CPlatformPS5&>(CServiceBroker::GetPlatform());
+    return platform.GetAudioPolicyDecision(selected->codec, true,
+                                           format.m_dataFormat == AE_FMT_RAW).enabled;
+  };
   for (const auto& format : pcm)
   {
     if (format.Layout().Count() > info.m_channels.Count())

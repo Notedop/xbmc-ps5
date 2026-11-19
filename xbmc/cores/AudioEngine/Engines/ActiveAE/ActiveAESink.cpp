@@ -17,9 +17,6 @@
 #include "utils/EndianSwap.h"
 #include "utils/MemUtils.h"
 #include "utils/log.h"
-#if defined(TARGET_PS5)
-#include "platform/ps5/audio/AudioFormatPS5.h"
-#endif
 
 #include <algorithm>
 #include <new> // for std::bad_alloc
@@ -100,6 +97,17 @@ bool CActiveAESink::HasPassthroughDevice()
   return false;
 }
 
+const CAEDeviceInfo* CActiveAESink::GetDeviceInfo(const std::string& device) const
+{
+  const AESinkDevice dev = CAESinkFactory::ParseDevice(device);
+  for (const auto& sink : m_sinkInfoList)
+    if (sink.m_sinkName == dev.driver)
+      for (const auto& info : sink.m_deviceInfoList)
+        if (info.m_deviceName == dev.name)
+          return &info;
+  return nullptr;
+}
+
 bool CActiveAESink::SupportsFormat(const std::string &device, AEAudioFormat &format)
 {
   const AESinkDevice dev = CAESinkFactory::ParseDevice(device);
@@ -115,6 +123,9 @@ bool CActiveAESink::SupportsFormat(const std::string &device, AEAudioFormat &for
         {
           bool isRaw = format.m_dataFormat == AE_FMT_RAW;
           bool formatExists = false;
+
+          if (isRaw && info.m_supportsRaw)
+            return info.m_supportsRaw(format);
 
           // PCM sample rate
           unsigned int samplerate = format.m_sampleRate;
@@ -161,12 +172,6 @@ bool CActiveAESink::SupportsFormat(const std::string &device, AEAudioFormat &for
           }
 
           // check if samplerate is available
-#if defined(TARGET_PS5)
-          if (isRaw && dev.driver == "PS5")
-            return formatExists &&
-                   (format.m_streamInfo.m_sampleRate == 0 ||
-                    KODI::PLATFORM::PS5::SelectNativeAudioStreamPS5(format.m_streamInfo).has_value());
-#endif
           if (formatExists)
           {
             AESampleRateList::iterator itt4;

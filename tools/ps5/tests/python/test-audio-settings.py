@@ -183,6 +183,12 @@ private:
 class CServiceBroker
 {
 public:
+  struct AudioEngine
+  {
+    int changes{0};
+    void OnSettingsChange() { ++changes; }
+  };
+  static AudioEngine* GetActiveAE() { static AudioEngine engine; return &engine; }
   static CResourcesComponent& GetResourcesComponent()
   {
     static CResourcesComponent resources;
@@ -258,6 +264,7 @@ struct CLog
 """
 
 HARNESS = r"""
+#include "ServiceBroker.h"
 #include "platform/ps5/audio/AudioSettingsPS5.h"
 #include "platform/ps5/audio/AudioCapabilityServicePS5.h"
 #include "platform/ps5/audio/AudioEdidPS5.h"
@@ -408,7 +415,9 @@ int main()
     AllPolicies(service, AudioCodecPolicy::FORCE_OFF);
     for (const char* id : ids)
       std::static_pointer_cast<CSettingInt>(restarted->values.at(id))->value = 0;
+    const auto changes = CServiceBroker::GetActiveAE()->changes;
     bridge.OnSettingsLoaded();
+    assert(CServiceBroker::GetActiveAE()->changes == changes + 1);
     AllPolicies(service, AudioCodecPolicy::AUTO);
     restarted->SetInt(ids[0], 99);
     assert(service.Snapshot().capabilities.policies[0] == AudioCodecPolicy::FORCE_OFF);
@@ -449,7 +458,9 @@ int main()
     {
       const auto count = dialogs.size();
       const int saves = automaticSave->saves;
+      const auto changes = CServiceBroker::GetActiveAE()->changes;
       automaticSave->SetBool("audiooutput.ps5transcode", enabled);
+      assert(CServiceBroker::GetActiveAE()->changes == changes + 1);
       assert(automaticSave->stored.at("audiooutput.ps5transcode") == enabled);
       assert(automaticSave->saves == saves + 1);
       assert(dialogs.size() == count + (enabled ? 1 : 0));
@@ -575,7 +586,9 @@ int main()
             off.fill(AudioCodecPolicy::FORCE_OFF);
             assert(service.SetPolicies(off) == AudioCapabilitySettingResult::APPLIED);
             const auto dialogsBeforeApply = dialogs.size();
+            const auto changesBeforeApply = CServiceBroker::GetActiveAE()->changes;
             bridge.OnSettingAction(automatic->GetSetting("audiooutput.ps5autoconfigure"));
+            assert(CServiceBroker::GetActiveAE()->changes == changesBeforeApply + 1);
             const bool passthrough = detected != 0 && config != 1;
             const bool transcode = (detected & encoders) != 0 && config != 1;
             assert(dialogs.back().id == 41037);
@@ -619,6 +632,9 @@ class AudioSettingsTests(unittest.TestCase):
             native, re.S)
         self.assertIsNotNone(selector)
         functions = function.group() + "\n" + load.group()
+        sink = (ROOT / "xbmc/platform/ps5/audio/AESinkPS5.cpp").read_text()
+        policy = re.search(r"info\.m_supportsRaw = (\[\].*?\n  \});", sink, re.S)
+        self.assertIsNotNone(policy)
         constants = "\n".join(
             f'static inline const std::string {name} = "{name}";'
             for name in sorted(set(re.findall(r"CSettings::(SETTING_AUDIOOUTPUT_\w+)", functions))))
@@ -626,6 +642,7 @@ class AudioSettingsTests(unittest.TestCase):
 #include "platform/ps5/audio/AudioCapabilitiesPS5.h"
 #include "platform/ps5/audio/AudioNativeStreamPS5.h"
 #include <cassert>
+#include <functional>
 #include <memory>
 #include <string>
 using namespace KODI::PLATFORM::PS5;
@@ -683,26 +700,53 @@ struct NativeAudioStreamSelection
 SELECTOR
 }
 struct AEAudioFormat { int m_dataFormat{AE_FMT_RAW}; CAEStreamInfo m_streamInfo; };
+struct CAEDeviceInfo
+{
+  std::function<bool(const AEAudioFormat&)> m_supportsRaw;
+  std::string m_transcodeSetting;
+  bool m_supportsAudioConfigurationChanges{false};
+};
 struct CActiveAE
 {
+  bool m_supportsAudioConfigurationChanges{false};
   struct Sink
   {
     bool raw{false};
+    CAEDeviceInfo info;
+    Sink()
+    {
+#ifdef TARGET_PS5
+      info.m_supportsRaw = NATIVE_POLICY;
+      info.m_transcodeSetting = "audiooutput.ps5transcode";
+      info.m_supportsAudioConfigurationChanges = true;
+#endif
+    }
+    const CAEDeviceInfo* GetDeviceInfo(const std::string& device) const
+    {
+      (void)device;
+#ifdef TARGET_PS5
+      return device == "PS5:native" ? &info : nullptr;
+#else
+      return nullptr;
+#endif
+    }
     bool HasPassthroughDevice() { return raw; }
     int GetDeviceType(const std::string&) { return 0; }
-    std::string ValidateOuputDevice(const std::string& device, bool passthrough) const
+    std::string ValidateOuputDevice(const std::string& device, bool) const
     {
-      assert(device == "PS5:main" && passthrough);
+      assert(device == "PS5:main");
       return "PS5:native";
     }
-    bool SupportsFormat(const std::string& device, const AEAudioFormat&)
+    bool SupportsFormat(const std::string& device, const AEAudioFormat& format)
     {
 #ifdef TARGET_PS5
       assert(device == "PS5:native");
+      return raw && info.m_supportsRaw(format);
 #else
       assert(device == "PS5:main");
-#endif
+      (void)format;
       return raw;
+#endif
     }
   } m_sink;
   struct Settings
@@ -765,6 +809,11 @@ int main()
                     settings->legacy = legacy;
                     ae.m_sink.raw = raw;
                     ae.LoadSettings();
+#ifdef TARGET_PS5
+                    assert(ae.m_supportsAudioConfigurationChanges);
+#else
+                    assert(!ae.m_supportsAudioConfigurationChanges);
+#endif
                     assert(ae.m_settings.channels == 6);
 #ifdef TARGET_PS5
                     platform.pcmChannelLimit = 2;
@@ -799,6 +848,9 @@ int main()
 #endif
                     assert(ae.SupportsRaw(format) == expected);
 #ifdef TARGET_PS5
+                    auto unspecifiedRate = format;
+                    unspecifiedRate.m_streamInfo.m_sampleRate = 0;
+                    assert(!ae.SupportsRaw(unspecifiedRate));
                     if (expected)
                     {
                       platform.state.SetPolicy(codec, AudioCodecPolicy::FORCE_OFF);
@@ -815,7 +867,7 @@ int main()
 #endif
 }
 """.replace("CONSTANTS", constants).replace("FUNCTIONS", functions).replace(
-            "SELECTOR", selector.group())
+            "SELECTOR", selector.group()).replace("NATIVE_POLICY", policy.group(1))
         compiler = shutil.which("clang++-18") or shutil.which("c++")
         self.assertIsNotNone(compiler, "A host C++20 compiler is required")
         with tempfile.TemporaryDirectory() as temporary:
@@ -846,9 +898,11 @@ int main()
                               for name in settings)
         harness = r"""
 #include <cassert>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
+#include <vector>
 enum { AE_CONFIG_FIXED = 2, AE_CH_LAYOUT_2_0 = 2, AE_CH_LAYOUT_5_1 = 6,
        AE_DEVTYPE_IEC958 = 1, AE_FMT_RAW = 1 };
 class CSettings
@@ -881,6 +935,20 @@ struct AEAudioFormat
 };
 struct Sink
 {
+  struct DeviceInfo
+  {
+    std::function<bool(const AEAudioFormat&)> m_supportsRaw;
+    std::vector<int> m_transcodeFormats;
+    std::string m_transcodeSetting;
+  } info;
+  const DeviceInfo* GetDeviceInfo(const std::string&) const
+  {
+#ifdef TARGET_PS5
+    return &info;
+#else
+    return nullptr;
+#endif
+  }
   bool raw{false};
   int type{0};
   bool HasPassthroughDevice() { return raw; }
@@ -890,12 +958,10 @@ struct Sink
 struct CActiveAE
 {
   Sink m_sink;
-#ifdef TARGET_PS5
   struct AudioSettings { int config; bool passthrough; std::string passthroughdevice; };
-  bool SelectTranscodeFormatPS5(const AudioSettings& settings, AEAudioFormat&) {
+  bool SelectTranscodeFormat(const AudioSettings& settings, AEAudioFormat&) {
     return settings.passthrough && settings.config != AE_CONFIG_FIXED && m_sink.raw;
   }
-#endif
   bool HasStereoAudioChannelCount();
   bool IsSettingVisible(const std::string&);
 };
@@ -903,6 +969,9 @@ FUNCTIONS
 int main()
 {
   CActiveAE ae;
+  ae.m_sink.info.m_supportsRaw = [](const AEAudioFormat&) { return true; };
+  ae.m_sink.info.m_transcodeFormats = {1, 2};
+  ae.m_sink.info.m_transcodeSetting = "audiooutput.ps5transcode";
   auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
   for (bool raw : {false, true})
     for (bool fixed : {false, true})

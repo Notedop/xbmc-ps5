@@ -84,10 +84,8 @@ protected:
   //! Switch codec if needed. Called when the sample rate gotten from the
   //! codec changes, in which case we may want to switch passthrough on/off.
   bool SwitchCodecIfNeeded();
-#if defined(TARGET_PS5)
   void QueueAudioReconfigure();
   void ReconfigureAudio(DVDAudioFrame& audioframe);
-#endif
   void SetSyncType(bool passthrough);
 
   CDVDMessageQueue m_messageQueue;
@@ -127,10 +125,8 @@ protected:
   SInfo            m_info;
 
   bool m_displayReset = false;
-#if defined(TARGET_PS5)
   IAE* m_configurationAudioEngine = nullptr;
   std::atomic<bool> m_audioReconfigurePending{false};
-#endif
   unsigned int m_disconAdjustTimeMs = 50; // maximum sync-off before adjusting
   int m_disconAdjustCounter = 0;
 };

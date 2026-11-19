@@ -216,7 +216,11 @@ bool CAudioSettingsPS5::MigrateSettings()
 void CAudioSettingsPS5::OnSettingsLoaded()
 {
   if (MigrateSettings())
-    LoadPolicies();
+  {
+    if (LoadPolicies())
+      if (auto* engine = CServiceBroker::GetActiveAE())
+        engine->OnSettingsChange();
+  }
 }
 
 void CAudioSettingsPS5::OnSettingsUnloaded()
@@ -244,6 +248,9 @@ void CAudioSettingsPS5::OnSettingChanged(const std::shared_ptr<const CSetting>& 
     }
     const bool enabled = std::static_pointer_cast<const CSettingBool>(setting)->GetValue();
     SaveSetting(*setting, enabled);
+    if (setting->GetId() == TRANSCODE)
+      if (auto* engine = CServiceBroker::GetActiveAE())
+        engine->OnSettingsChange();
     if (setting->GetId() == TRANSCODE && enabled)
       KODI::MESSAGING::HELPERS::ShowOKDialogText(CVariant{13396}, CVariant{41038});
     return;
@@ -406,6 +413,8 @@ void CAudioSettingsPS5::AutoConfigure()
   }
   applied = LoadPolicies() && applied;
   m_applying = false;
+  if (auto* engine = CServiceBroker::GetActiveAE())
+    engine->OnSettingsChange();
   const auto after = m_service.Snapshot().capabilities;
   if (!applied || after.generation != snapshot.generation || after.request != snapshot.request ||
       !m_settings->Save())

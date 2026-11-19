@@ -16,6 +16,7 @@
 #include "threads/SystemClock.h"
 #include "threads/Thread.h"
 
+#include <atomic>
 #include <list>
 #include <memory>
 #include <queue>
@@ -248,6 +249,7 @@ public:
   bool YieldDevice() override;
   bool ReclaimDevice() override;
   void OnSettingsChange() override;
+  bool SupportsAudioConfigurationChanges() override;
 
   float GetVolume() override;
   void SetVolume(const float volume) override;
@@ -323,9 +325,8 @@ protected:
   void ApplySettingsToFormat(AEAudioFormat& format,
                              const AudioSettings& settings,
                              int* mode = NULL);
-#if defined(TARGET_PS5)
-  bool SelectTranscodeFormatPS5(const AudioSettings& settings, AEAudioFormat& format);
-#endif
+  bool SelectTranscodeFormat(const AudioSettings& settings, AEAudioFormat& format);
+  bool UsesStrictTranscodeFormat() const;
   void Configure(AEAudioFormat *desiredFmt = NULL);
   AEAudioFormat GetInputFormat(AEAudioFormat *desiredFmt = NULL);
   CActiveAEStream* CreateStream(MsgStreamNew *streamMsg);
@@ -381,6 +382,7 @@ protected:
   AEAudioFormat m_internalFormat;
   AEAudioFormat m_inputFormat;
   AudioSettings m_settings;
+  std::atomic<bool> m_supportsAudioConfigurationChanges{false};
   CEngineStats m_stats;
   IAEEncoder *m_encoder;
   std::string m_currDevice;

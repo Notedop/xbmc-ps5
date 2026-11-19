@@ -120,6 +120,8 @@ struct CActiveAESink {
  void EnumerateOutputDevices(AEDeviceList&, bool);
  std::string ValidateOuputDevice(const std::string&, bool) const;
  bool HasPassthroughDevice();
+ const CAEDeviceInfo* GetDeviceInfo(const std::string&) const;
+ bool SupportsFormat(const std::string&, AEAudioFormat&);
 };
 DEVICE_ROUTING
 unsigned int expectedMode = 19, grainBytes = 1024, calls = 0, outputs = 0, failAt = 0;
@@ -180,6 +182,10 @@ int main(int argc, char** argv) {
  assert(devices.size() == 1 && devices[0].m_deviceName == "main");
  assert(!devices[0].m_onlyPCM && !devices[0].m_onlyPassthrough);
  assert(devices[0].m_wantsIECPassthrough && devices[0].m_streamTypes.size() == 9);
+ assert(devices[0].m_supportsAudioConfigurationChanges);
+ assert(devices[0].m_transcodeSetting == "audiooutput.ps5transcode");
+ assert(devices[0].m_transcodeFormats == (AEDataTypeList{
+   CAEStreamInfo::STREAM_TYPE_EAC3, CAEStreamInfo::STREAM_TYPE_AC3}));
  assert(devices[0].m_sampleRates == (AESampleRateList{44100,48000,88200,96000,176400,192000}));
  CActiveAESink routing; routing.m_sinkInfoList.push_back({"PS5", devices});
  AEDeviceList pcmDevices, rawDevices;
@@ -188,6 +194,8 @@ int main(int argc, char** argv) {
  assert(pcmDevices[0].second == rawDevices[0].second && routing.HasPassthroughDevice());
  assert(routing.ValidateOuputDevice(pcmDevices[0].second, false) == pcmDevices[0].second);
  assert(routing.ValidateOuputDevice(pcmDevices[0].second, true) == pcmDevices[0].second);
+ assert(routing.GetDeviceInfo("PS5:main"));
+ assert(!routing.GetDeviceInfo("PS5:missing") && !routing.GetDeviceInfo("other:main"));
  for (auto type : {CAEStreamInfo::STREAM_TYPE_AC3, CAEStreamInfo::STREAM_TYPE_EAC3,
       CAEStreamInfo::STREAM_TYPE_DTS_512, CAEStreamInfo::STREAM_TYPE_DTS_1024,
       CAEStreamInfo::STREAM_TYPE_DTS_2048, CAEStreamInfo::STREAM_TYPE_DTSHD_CORE,
@@ -199,6 +207,10 @@ int main(int argc, char** argv) {
      const bool valid = rate == 48000 ||
        (type == CAEStreamInfo::STREAM_TYPE_TRUEHD && (rate == 96000 || rate == 192000));
      assert(bool(selected) == valid);
+     assert(routing.SupportsFormat("PS5:main", format) == (valid || rate == 0));
+     policyAllowed = false;
+     assert(!routing.SupportsFormat("PS5:main", format));
+     policyAllowed = true;
      const auto before = calls;
      if (selected) expectedMode = selected->carrier.mode;
      output.clear();
@@ -233,6 +245,7 @@ int main(int argc, char** argv) {
      auto format = Raw(type); format.m_streamInfo.m_dtsPeriod = period;
      const bool valid = period >= 512 && period <= 16384 && !(period & (period-1));
      assert(bool(SelectNativeAudioStreamPS5(format.m_streamInfo)) == valid);
+     assert(routing.SupportsFormat("PS5:main", format) == valid);
      if (valid) {
        format.m_streamInfo.m_frameSize = period*4-20;
        assert(SelectNativeAudioStreamPS5(format.m_streamInfo));
@@ -290,11 +303,12 @@ def routing_methods():
          ("CAEDeviceInfo::GetFriendlyName", "CAEDeviceInfo::ToDeviceString")),
         ("xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAESink.cpp",
          ("CActiveAESink::EnumerateOutputDevices", "CActiveAESink::ValidateOuputDevice",
-          "CActiveAESink::HasPassthroughDevice")),
+          "CActiveAESink::HasPassthroughDevice", "CActiveAESink::GetDeviceInfo",
+          "CActiveAESink::SupportsFormat")),
     ):
         text = (ROOT / filename).read_text()
         for name in names:
-            method = re.search(r"(?:AESinkDevice|std::string|void|bool) " +
+            method = re.search(r"(?:AESinkDevice|std::string|void|bool|const CAEDeviceInfo\*) " +
                                re.escape(name) + r"\(.*?\n\}", text, re.S)
             if not method:
                 raise AssertionError(name)

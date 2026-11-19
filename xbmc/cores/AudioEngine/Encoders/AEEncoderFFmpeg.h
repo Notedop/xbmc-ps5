@@ -16,7 +16,7 @@
 class CAEEncoderFFmpeg: public IAEEncoder
 {
 public:
-  CAEEncoderFFmpeg();
+  explicit CAEEncoderFFmpeg(bool allowFallback = true);
   ~CAEEncoderFFmpeg() override;
 
   bool IsCompatible(const AEAudioFormat& format) override;
@@ -32,8 +32,9 @@ public:
 private:
   unsigned int BuildChannelLayout(const int64_t ffmap, CAEChannelInfo& layout);
 
+  const bool m_allowFallback;
   std::string m_CodecName;
-  AVCodecID m_CodecID;
+  AVCodecID m_CodecID = AV_CODEC_ID_NONE;
   unsigned int m_BitRate = 0;
   AEAudioFormat m_CurrentFormat;
   AVCodecContext* m_CodecCtx;
@@ -44,4 +45,3 @@ private:
   double m_SampleRateMul = 0.0;
   unsigned int m_NeededFrames = 0;
 };
-

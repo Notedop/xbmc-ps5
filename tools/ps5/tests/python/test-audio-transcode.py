@@ -37,12 +37,13 @@ HARNESS = r"""
 #include "ServiceBroker.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "platform/ps5/audio/AudioFormatPS5.h"
+#include "cores/AudioEngine/Utils/AEDeviceInfo.h"
 #include "utils/log.h"
 #include <cassert>
 #include <chrono>
 #include <string>
 using namespace std::chrono_literals;
-enum {MODE_PCM,MODE_RAW,MODE_TRANSCODE,AE_DEVTYPE_IEC958};
+enum {MODE_PCM,MODE_RAW,MODE_TRANSCODE};
 enum {AV_CODEC_ID_AC3,AV_CODEC_ID_EAC3};
 inline unsigned int encoders=3;
 const void* avcodec_find_encoder(int codec) {
@@ -52,6 +53,7 @@ struct AudioSettings {
  int channels{AE_CH_LAYOUT_2_0},config{AE_CONFIG_AUTO};
  unsigned int samplerate{48000};
  bool passthrough{true},ac3transcode{true},stereoupmix{false};
+ bool ac3passthrough{false},eac3passthrough{false};
  std::string device{"PS5:main"},passthroughdevice{"PS5:main"};
 };
 struct CActiveAE {
@@ -62,14 +64,21 @@ struct CActiveAE {
  std::chrono::milliseconds m_extKeepConfig{0};
  struct {
    unsigned int codecs=3;
+   bool managed=true;
+   CAEDeviceInfo info;
+   const CAEDeviceInfo* GetDeviceInfo(const std::string&) const {
+     return managed ? &info : nullptr;
+   }
    bool SupportsFormat(const std::string&,const AEAudioFormat& f) {
-     return codecs & (f.m_streamInfo.m_type==CAEStreamInfo::STREAM_TYPE_EAC3 ? 2 : 1);
+     return (codecs & (f.m_streamInfo.m_type==CAEStreamInfo::STREAM_TYPE_EAC3 ? 2 : 1)) &&
+            (!managed || info.m_supportsRaw(f));
    }
    int GetDeviceType(const std::string&) { return -1; }
  } m_sink;
  struct {int GetWaterLevel() {return 0;}} m_stats;
  AEAudioFormat GetInputFormat() {return input;}
- bool SelectTranscodeFormatPS5(const AudioSettings&,AEAudioFormat&);
+ bool SelectTranscodeFormat(const AudioSettings&,AEAudioFormat&);
+ bool SupportsAudioConfigurationChanges() {return m_sink.managed;}
  void ApplySettingsToFormat(AEAudioFormat&,const AudioSettings&,int* = nullptr);
  bool NeedReconfigureBuffers();
  bool CompareFormat(const AEAudioFormat&,const AEAudioFormat&);
@@ -78,6 +87,9 @@ FUNCTIONS
 
 int main() {
  CActiveAE engine;
+ engine.m_sink.info.m_transcodeFormats={
+   CAEStreamInfo::STREAM_TYPE_EAC3,CAEStreamInfo::STREAM_TYPE_AC3};
+ engine.m_sink.info.m_supportsRaw=NATIVE_POLICY;
  auto& platform=CServiceBroker::GetPlatform();
  platform.native.fill(NativeAudioSupport::VERIFIED);
  constexpr auto ac3=static_cast<std::size_t>(AudioCodec::AC3);
@@ -103,7 +115,7 @@ int main() {
        (ecPolicy==1 || (ecPolicy==0 &&
         platform.detected[eac3]==AudioCapability::SUPPORTED));
    AEAudioFormat target;
-   assert(engine.SelectTranscodeFormatPS5(engine.m_settings,target)==(ac||ec));
+   assert(engine.SelectTranscodeFormat(engine.m_settings,target)==(ac||ec));
    AEAudioFormat source;
    source.m_dataFormat=AE_FMT_FLOAT;
    source.m_sampleRate=48000;
@@ -154,12 +166,99 @@ int main() {
  }
  platform.native.fill(NativeAudioSupport::FAILED);
  AEAudioFormat target;
- assert(!engine.SelectTranscodeFormatPS5(engine.m_settings,target));
+ assert(!engine.SelectTranscodeFormat(engine.m_settings,target));
+
+ // Sinks without a managed format list retain the original AC3 gate and encoder fallback.
+ engine.m_sink.managed=false;
+ engine.m_settings.passthrough=true;
+ engine.m_settings.config=AE_CONFIG_AUTO;
+ engine.m_settings.ac3passthrough=false;
+ assert(!engine.SelectTranscodeFormat(engine.m_settings,target));
+ engine.m_settings.ac3passthrough=true;
+ engine.m_settings.eac3passthrough=false;
+ target.m_frameSize=123;
+ target.m_frames=321;
+ encoders=engine.m_sink.codecs=0;
+ assert(engine.SelectTranscodeFormat(engine.m_settings,target));
+ assert(target.m_streamInfo.m_type==CAEStreamInfo::STREAM_TYPE_AC3);
+ assert(target.m_frameSize==123 && target.m_frames==321);
+ engine.m_settings.eac3passthrough=true;
+ engine.m_sink.codecs=2;
+ assert(engine.SelectTranscodeFormat(engine.m_settings,target));
+ assert(target.m_streamInfo.m_type==CAEStreamInfo::STREAM_TYPE_EAC3);
+ assert(target.m_frameSize==123 && target.m_frames==321);
 }
 """
 
 
 class TranscodeTests(unittest.TestCase):
+    def test_explicit_encoder_fallback_policy(self):
+        source = (ROOT / "xbmc/cores/AudioEngine/Encoders/AEEncoderFFmpeg.cpp").read_text()
+        header = (ROOT / "xbmc/cores/AudioEngine/Encoders/AEEncoderFFmpeg.h").read_text()
+        declaration = re.search(r"explicit CAEEncoderFFmpeg\(.*?\);", header)
+        constructor = re.search(r"CAEEncoderFFmpeg::CAEEncoderFFmpeg\(.*?\n\}", source, re.S)
+        self.assertIsNotNone(declaration)
+        self.assertIsNotNone(constructor)
+        start = source.index("bool CAEEncoderFFmpeg::Initialize(")
+        end = source.index("  m_CodecCtx = avcodec_alloc_context3(codec);", start)
+        selection = source[start:end] + "  return true;\n}\n"
+        harness = r"""
+#include <cassert>
+#include <string>
+enum {AV_CODEC_ID_AC3, AV_CODEC_ID_EAC3, LOGERROR, LOGWARNING,
+      AC3_ENCODE_BITRATE=640000, EAC3_ENCODE_BITRATE=384000};
+struct AVCodec {};
+unsigned int available=0, ac3Queries=0;
+const AVCodec* avcodec_find_encoder(int codec) {
+  if(codec==AV_CODEC_ID_AC3) ++ac3Queries;
+  static AVCodec value;
+  return available & (1u<<codec) ? &value : nullptr;
+}
+struct CLog { template<class... T> static void Log(T&&...) {} };
+struct CAEStreamInfo { enum {STREAM_TYPE_AC3, STREAM_TYPE_EAC3}; int m_type; };
+struct AEAudioFormat { CAEStreamInfo m_streamInfo; };
+struct CAEEncoderFFmpeg {
+  DECLARATION
+  bool Initialize(AEAudioFormat&,bool);
+  void Reset() {}
+  const bool m_allowFallback;
+  void* m_CodecCtx;
+  std::string m_CodecName;
+  int m_CodecID{}, m_BitRate{};
+};
+CONSTRUCTOR
+SELECTION
+int main() {
+  for(available=0;available<4;++available)
+    for(bool fallback:{false,true})
+      for(int type:{CAEStreamInfo::STREAM_TYPE_AC3,CAEStreamInfo::STREAM_TYPE_EAC3}) {
+        CAEEncoderFFmpeg encoder(fallback);
+        AEAudioFormat format{{type}};
+        ac3Queries=0;
+        const bool changed=type==CAEStreamInfo::STREAM_TYPE_EAC3 && !(available&2) && fallback;
+        const bool expected=type==CAEStreamInfo::STREAM_TYPE_AC3 ? available&1 :
+                            (available&2) || (changed && (available&1));
+        assert(encoder.Initialize(format,true)==expected);
+        assert(format.m_streamInfo.m_type==(changed?CAEStreamInfo::STREAM_TYPE_AC3:type));
+        if(!fallback && type==CAEStreamInfo::STREAM_TYPE_EAC3) assert(ac3Queries==0);
+      }
+  CAEEncoderFFmpeg legacy;
+  assert(legacy.m_allowFallback);
+}
+""".replace("DECLARATION", declaration.group()).replace(
+            "CONSTRUCTOR", constructor.group()).replace("SELECTION", selection)
+        compiler = shutil.which("clang++-18") or shutil.which("c++")
+        self.assertIsNotNone(compiler)
+        with tempfile.TemporaryDirectory(prefix="audio-encoder-policy-") as directory:
+            path = Path(directory)
+            program = path / "encoder-policy.cpp"
+            program.write_text(harness)
+            binary = path / "encoder-policy"
+            subprocess.run([compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                            "-Wno-unused-parameter", "-fsanitize=address,undefined",
+                            str(program), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=15)
+
     def test_real_encoder_success_failure_and_no_implicit_ps5_fallback(self):
         compiler = shutil.which("clang++-18") or shutil.which("c++")
         self.assertIsNotNone(compiler, "A host C++20 compiler is required")
@@ -197,7 +296,7 @@ AEAudioFormat Request(CAEStreamInfo::DataType codec) {
 int main() {
  using T=CAEStreamInfo;
  for(auto codec:{T::STREAM_TYPE_AC3,T::STREAM_TYPE_EAC3}) {
-   CAEEncoderFFmpeg encoder;
+   CAEEncoderFFmpeg encoder(false);
    auto format=Request(codec);
    assert(encoder.Initialize(format,true));
    assert(format.m_streamInfo.m_type==codec);
@@ -214,7 +313,11 @@ int main() {
  missingEac3=true;
  ac3Queries=0;
  {
+#ifdef TARGET_PS5
+   CAEEncoderFFmpeg encoder(false);
+#else
    CAEEncoderFFmpeg encoder;
+#endif
    auto format=Request(T::STREAM_TYPE_EAC3);
 #ifdef TARGET_PS5
    assert(!encoder.Initialize(format,true));
@@ -291,7 +394,7 @@ struct CLog {
     def test_effective_policy_encoder_sink_matrix_and_codec_switch(self):
         source = (ROOT / "xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAE.cpp").read_text()
         functions = []
-        for signature in ("bool CActiveAE::SelectTranscodeFormatPS5(",
+        for signature in ("bool CActiveAE::SelectTranscodeFormat(",
                           "void CActiveAE::ApplySettingsToFormat(",
                           "bool CActiveAE::NeedReconfigureBuffers()",
                           "bool CActiveAE::CompareFormat("):
@@ -301,27 +404,32 @@ struct CLog {
         macros = re.findall(r"^#define AE_CONFIG_.*", interface, re.M)
         compiler = shutil.which("clang++-18") or shutil.which("c++")
         self.assertIsNotNone(compiler, "A host C++20 compiler is required")
+        sink = (ROOT / "xbmc/platform/ps5/audio/AESinkPS5.cpp").read_text()
+        policy = re.search(r"info\.m_supportsRaw = (\[\].*?\n  \});", sink, re.S)
+        self.assertIsNotNone(policy)
         with tempfile.TemporaryDirectory(prefix="ps5-transcode-") as directory:
             path = Path(directory)
             fixtures = {
                 "ServiceBroker.h": PLATFORM,
                 "cores/AudioEngine/Interfaces/AE.h": "#pragma once\n" + "\n".join(macros),
                 "utils/log.h": importlib.import_module("test-audio-native-sink").LOG,
-                "transcode.cpp": HARNESS.replace("FUNCTIONS", "\n".join(functions)),
+                "transcode.cpp": HARNESS.replace("FUNCTIONS", "\n".join(functions)).replace(
+                    "NATIVE_POLICY", policy.group(1)),
             }
             for name, text in fixtures.items():
                 target = path / name
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text)
-            output = path / "transcode"
-            subprocess.run(
-                [compiler, "-std=c++20", "-DTARGET_PS5", "-Wall", "-Wextra", "-Werror",
-                 "-fsanitize=address,undefined", "-g", "-I" + str(path), "-I" + str(ROOT / "xbmc"),
-                 str(path / "transcode.cpp"),
-                 str(ROOT / "xbmc/platform/ps5/audio/AudioCapabilitiesPS5.cpp"),
-                 str(ROOT / "xbmc/cores/AudioEngine/Utils/AEChannelInfo.cpp"),
-                 "-o", str(output)], check=True)
-            subprocess.run([str(output)], check=True, timeout=30)
+            for ps5 in (False, True):
+                output = path / ("transcode-ps5" if ps5 else "transcode-generic")
+                subprocess.run(
+                    [compiler, "-std=c++20", *(["-DTARGET_PS5"] if ps5 else []),
+                     "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-g",
+                     "-I" + str(path), "-I" + str(ROOT / "xbmc"), str(path / "transcode.cpp"),
+                     str(ROOT / "xbmc/platform/ps5/audio/AudioCapabilitiesPS5.cpp"),
+                     str(ROOT / "xbmc/cores/AudioEngine/Utils/AEChannelInfo.cpp"),
+                     "-o", str(output)], check=True)
+                subprocess.run([str(output)], check=True, timeout=30)
 
 
 if __name__ == "__main__":

@@ -272,6 +272,7 @@ public:
   virtual void KeepConfiguration(unsigned int millis) {}
 
   virtual void OnSettingsChange() {}
+  virtual bool SupportsAudioConfigurationChanges() { return false; }
 
   CEventStream<AEAudioConfigurationChanged>& AudioConfigurationEvents()
   {

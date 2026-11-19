@@ -105,6 +105,7 @@ public:
   AEDeviceType GetDeviceType(const std::string &device);
   bool HasPassthroughDevice();
   bool SupportsFormat(const std::string &device, AEAudioFormat &format);
+  const CAEDeviceInfo* GetDeviceInfo(const std::string& device) const;
   bool DeviceExist(std::string driver, const std::string& device);
   bool NeedIecPack() const { return m_needIecPack; }
   CSinkControlProtocol m_controlPort;

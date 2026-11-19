@@ -459,7 +459,7 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           return;
         case CActiveAEDataProtocol::FREESTREAM:
           MsgStreamFree *msgStreamFree;
-          msgStreamFree = *(MsgStreamFree**)msg->data;
+          msgStreamFree = reinterpret_cast<MsgStreamFree*>(msg->data);
           DiscardStream(msgStreamFree->stream);
           msg->Reply(CActiveAEDataProtocol::ACC);
           return;
@@ -755,7 +755,16 @@ void CActiveAE::StateMachine(int signal, Protocol *port, Message *msg)
           stream = *(CActiveAEStream**)msg->data;
           if (!stream->m_paused && m_streams.size() == 1)
           {
-            FlushEngine();
+            // A RAW AudioTrack would otherwise play its queued audio on resume, ahead of the sync
+            // correction. Discarding it makes resume start on an empty sink, as after a seek. As
+            // that lengthens the gap on resume, only where the queued audio disturbs it.
+            const CAEStreamInfo::DataType type{m_sinkFormat.m_streamInfo.m_type};
+            const bool discard =
+                m_mode == MODE_TRANSCODE ||
+                (m_mode == MODE_RAW && (type == CAEStreamInfo::STREAM_TYPE_TRUEHD ||
+                                        type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA ||
+                                        type == CAEStreamInfo::STREAM_TYPE_DTSHD));
+            FlushEngine(discard);
             streaming = false;
             m_sink.m_controlPort.SendOutMessage(CSinkControlProtocol::STREAMING, &streaming, sizeof(bool));
           }
@@ -2681,9 +2690,12 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
 
   double error;
   double threshold = 100;
+  // The error measured at the start of a stream is adjusted whatever the clock speed is.
+  double startThreshold = threshold;
   if (stream->m_resampleMode)
   {
     threshold *= 2;
+    startThreshold = threshold;
     if (stream->m_pClock)
     {
       double clockspeed = stream->m_pClock->GetClockSpeed();
@@ -2714,7 +2726,7 @@ CSampleBuffer* CActiveAE::SyncStream(CActiveAEStream *stream)
   const bool clockFollowsAudio{!stream->m_resampleMode && !IsTrueHDPassthrough()};
   const auto keepAudible = [&](double syncError)
   {
-    return fabs(syncError) <= threshold ||
+    return fabs(syncError) <= startThreshold ||
            (clockFollowsAudio && syncError < 0 && -syncError <= MAX_LATE_START_MS);
   };
 

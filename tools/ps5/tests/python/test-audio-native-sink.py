@@ -196,6 +196,17 @@ int main(int argc, char** argv) {
  assert(routing.ValidateOuputDevice(pcmDevices[0].second, true) == pcmDevices[0].second);
  assert(routing.GetDeviceInfo("PS5:main"));
  assert(!routing.GetDeviceInfo("PS5:missing") && !routing.GetDeviceInfo("other:main"));
+ for (auto type : {CAEStreamInfo::STREAM_TYPE_DTSHD, CAEStreamInfo::STREAM_TYPE_DTSHD_MA}) {
+   auto query = Raw(type);
+   query.m_streamInfo.m_dtsPeriod = 0;
+   query.m_streamInfo.m_frameSize = 0;
+   assert(routing.SupportsFormat("PS5:main", query));
+   const auto before = calls;
+   assert(!CAESinkPS5::Create(device, query) && calls == before);
+   query.m_streamInfo.m_frameSize = 1000;
+   assert(!routing.SupportsFormat("PS5:main", query));
+   assert(!CAESinkPS5::Create(device, query) && calls == before);
+ }
  for (auto type : {CAEStreamInfo::STREAM_TYPE_AC3, CAEStreamInfo::STREAM_TYPE_EAC3,
       CAEStreamInfo::STREAM_TYPE_DTS_512, CAEStreamInfo::STREAM_TYPE_DTS_1024,
       CAEStreamInfo::STREAM_TYPE_DTS_2048, CAEStreamInfo::STREAM_TYPE_DTSHD_CORE,
@@ -243,6 +254,7 @@ int main(int argc, char** argv) {
  for (auto type : {CAEStreamInfo::STREAM_TYPE_DTSHD,CAEStreamInfo::STREAM_TYPE_DTSHD_MA})
    for (unsigned int period : {0,511,512,1024,2048,4096,8192,16384,16385,32768}) {
      auto format = Raw(type); format.m_streamInfo.m_dtsPeriod = period;
+     format.m_streamInfo.m_frameSize = 1000;
      const bool valid = period >= 512 && period <= 16384 && !(period & (period-1));
      assert(bool(SelectNativeAudioStreamPS5(format.m_streamInfo)) == valid);
      assert(routing.SupportsFormat("PS5:main", format) == valid);

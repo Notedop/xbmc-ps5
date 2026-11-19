@@ -620,6 +620,155 @@ int main()
 
 
 class AudioSettingsTests(unittest.TestCase):
+    def test_codec_only_queries_initialize_source_metadata(self):
+        source = (ROOT / "xbmc/platform/ps5/audio/AESinkPS5.cpp").read_text()
+        policy = re.search(r"info\.m_supportsRaw = (\[\].*?\n  \});", source, re.S)
+        self.assertIsNotNone(policy)
+        functions = []
+        for path, name in (
+                ("xbmc/cores/VideoPlayer/AudioSinkAE.cpp", "CAudioSinkAE"),
+                ("xbmc/cores/paplayer/VideoPlayerCodec.cpp", "VideoPlayerCodec")):
+            player = (ROOT / path).read_text()
+            function = re.search(
+                r"CAEStreamInfo::DataType " + name + r"::GetPassthroughStreamType\(.*?\n\}",
+                player, re.S)
+            self.assertIsNotNone(function, name)
+            functions.append(function.group())
+        harness = r"""
+#include "platform/ps5/audio/AudioFormatPS5.h"
+#include <cassert>
+#include <functional>
+using namespace KODI::PLATFORM::PS5;
+static_assert([] {
+  CAEStreamInfo info;
+  return info.m_sampleRate == 0 && info.m_channels == 0;
+}());
+enum AVCodecID { AV_CODEC_ID_AC3, AV_CODEC_ID_EAC3, AV_CODEC_ID_DTS, AV_CODEC_ID_TRUEHD };
+enum { AV_PROFILE_DTS_HD_HRA, AV_PROFILE_DTS_HD_MA,
+       AV_PROFILE_DTS_HD_MA_X, AV_PROFILE_DTS_HD_MA_X_IMAX };
+struct CPlatformPS5
+{
+  bool hd = true, core = true;
+  AudioPolicyDecision GetAudioPolicyDecision(AudioCodec codec, bool master, bool eligible) const
+  {
+    const bool supported = codec == AudioCodec::DTSHD ? hd :
+                           codec == AudioCodec::DTS ? core : true;
+    return EvaluateAudioPolicy(AudioCodecPolicy::AUTO,
+                               supported ? AudioCapability::SUPPORTED : AudioCapability::UNSUPPORTED,
+                               NativeAudioSupport::VERIFIED, master, eligible);
+  }
+};
+struct CActiveAE
+{
+  std::function<bool(const AEAudioFormat&)> supportsRaw;
+  bool fallback = true;
+  bool SupportsRaw(AEAudioFormat& format)
+  {
+    return format.m_dataFormat == AE_FMT_RAW && format.m_streamInfo.m_sampleRate != 0 &&
+           supportsRaw(format);
+  }
+  bool UsesDtsCoreFallback() const { return fallback; }
+};
+struct CServiceBroker
+{
+  static CPlatformPS5& GetPlatform() { static CPlatformPS5 platform; return platform; }
+  static CActiveAE* GetActiveAE() { static CActiveAE engine; return &engine; }
+};
+struct CAudioSinkAE
+{
+  CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID, int, int);
+};
+struct VideoPlayerCodec
+{
+  CAEStreamInfo::DataType GetPassthroughStreamType(AVCodecID, int, int);
+};
+PLAYER_FUNCTIONS
+int main()
+{
+  const auto supportsRaw = NATIVE_POLICY;
+  for (const auto type : {
+      CAEStreamInfo::STREAM_TYPE_AC3, CAEStreamInfo::STREAM_TYPE_EAC3,
+      CAEStreamInfo::STREAM_TYPE_DTS_512, CAEStreamInfo::STREAM_TYPE_DTS_1024,
+      CAEStreamInfo::STREAM_TYPE_DTS_2048, CAEStreamInfo::STREAM_TYPE_DTSHD_CORE,
+      CAEStreamInfo::STREAM_TYPE_TRUEHD, CAEStreamInfo::STREAM_TYPE_DTSHD,
+      CAEStreamInfo::STREAM_TYPE_DTSHD_MA})
+  {
+    AEAudioFormat format;
+    assert(format.m_streamInfo.m_sampleRate == 0 && format.m_streamInfo.m_channels == 0);
+    format.m_dataFormat = AE_FMT_RAW;
+    format.m_streamInfo.m_type = type;
+    assert(supportsRaw(format));
+    assert(format.m_streamInfo.m_sampleRate == 0 && format.m_streamInfo.m_channels == 0);
+  }
+  for (const auto type : {CAEStreamInfo::STREAM_TYPE_DTSHD, CAEStreamInfo::STREAM_TYPE_DTSHD_MA})
+  {
+    AEAudioFormat format;
+    format.m_dataFormat = AE_FMT_RAW;
+    format.m_streamInfo.m_type = type;
+    format.m_streamInfo.m_sampleRate = 48000;
+    assert(supportsRaw(format));
+    assert(!SelectNativeAudioStreamPS5(format.m_streamInfo));
+    assert(format.m_streamInfo.m_dtsPeriod == 0);
+    format.m_streamInfo.m_frameSize = 1000;
+    assert(!supportsRaw(format));
+    format.m_streamInfo.m_dtsPeriod = type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA ? 8192 : 2048;
+    assert(supportsRaw(format) && SelectNativeAudioStreamPS5(format.m_streamInfo));
+    format.m_streamInfo.m_frameSize = format.m_streamInfo.m_dtsPeriod * 4 - 19;
+    assert(!supportsRaw(format));
+    format.m_streamInfo.m_frameSize = 0;
+    format.m_streamInfo.m_dtsPeriod = 333;
+    assert(!supportsRaw(format));
+  }
+  auto* engine = CServiceBroker::GetActiveAE();
+  auto& platform = CServiceBroker::GetPlatform();
+  engine->supportsRaw = supportsRaw;
+  const auto verify = [&](auto& player)
+  {
+    for (const int profile : {AV_PROFILE_DTS_HD_HRA, AV_PROFILE_DTS_HD_MA,
+                             AV_PROFILE_DTS_HD_MA_X, AV_PROFILE_DTS_HD_MA_X_IMAX})
+    {
+      const auto expected = profile == AV_PROFILE_DTS_HD_HRA ? CAEStreamInfo::STREAM_TYPE_DTSHD :
+                                                             CAEStreamInfo::STREAM_TYPE_DTSHD_MA;
+      assert(player.GetPassthroughStreamType(AV_CODEC_ID_DTS, 48000, profile) == expected);
+      for (int rate : {0, 44100, 96000, 192000})
+        assert(player.GetPassthroughStreamType(AV_CODEC_ID_DTS, rate, profile) ==
+               CAEStreamInfo::STREAM_TYPE_NULL);
+      platform.hd = false;
+      assert(player.GetPassthroughStreamType(AV_CODEC_ID_DTS, 48000, profile) ==
+             CAEStreamInfo::STREAM_TYPE_DTSHD_CORE);
+      engine->fallback = false;
+      assert(player.GetPassthroughStreamType(AV_CODEC_ID_DTS, 48000, profile) ==
+             CAEStreamInfo::STREAM_TYPE_NULL);
+      engine->fallback = true;
+      platform.core = false;
+      assert(player.GetPassthroughStreamType(AV_CODEC_ID_DTS, 48000, profile) ==
+             CAEStreamInfo::STREAM_TYPE_NULL);
+      platform.hd = true;
+      assert(player.GetPassthroughStreamType(AV_CODEC_ID_DTS, 48000, profile) == expected);
+      platform.core = true;
+    }
+  };
+  CAudioSinkAE video;
+  VideoPlayerCodec music;
+  verify(video);
+  verify(music);
+}
+""".replace("NATIVE_POLICY", policy.group(1)).replace("PLAYER_FUNCTIONS", "\n".join(functions))
+        compiler = shutil.which("clang++-18") or shutil.which("c++")
+        self.assertIsNotNone(compiler, "A host C++20 compiler is required")
+        with tempfile.TemporaryDirectory() as temporary:
+            program = Path(temporary) / "codec-query.cpp"
+            output = Path(temporary) / "codec-query"
+            program.write_text(harness)
+            subprocess.run(
+                [compiler, "-std=c++20", "-Wall", "-Wextra", "-Werror",
+                 "-fsanitize=address,undefined",
+                 "-I" + str(ROOT / "xbmc"), str(program),
+                 str(ROOT / "xbmc/platform/ps5/audio/AudioCapabilitiesPS5.cpp"),
+                 str(ROOT / "xbmc/cores/AudioEngine/Utils/AEChannelInfo.cpp"),
+                 "-o", str(output)], check=True)
+            subprocess.run([str(output)], check=True, timeout=20)
+
     def test_active_ae_policy_eligibility(self):
         source = (ROOT / "xbmc/cores/AudioEngine/Engines/ActiveAE/ActiveAE.cpp").read_text()
         function = re.search(r"bool CActiveAE::SupportsRaw\(.*?\n\}", source, re.S)

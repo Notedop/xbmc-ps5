@@ -70,11 +70,12 @@ void CAESinkPS5::EnumerateDevicesEx(AEDeviceInfoList& list, bool force)
   {
     auto source = format.m_streamInfo;
     if (source.m_sampleRate == 0)
-    {
-      // Settings queries name a codec without supplying an actual source stream.
       source.m_sampleRate = 48000;
+    // Player preflight knows the source rate before any DTS frame has been parsed.
+    if (source.m_dtsPeriod == 0 && source.m_frameSize == 0 &&
+        (source.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD ||
+         source.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA))
       source.m_dtsPeriod = source.m_type == CAEStreamInfo::STREAM_TYPE_DTSHD_MA ? 8192 : 2048;
-    }
     const auto selected = SelectNativeAudioStreamPS5(source);
     if (!selected)
       return false;

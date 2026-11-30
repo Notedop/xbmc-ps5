@@ -206,6 +206,7 @@ void CAudioCapabilityServicePS5::Process()
   std::optional<std::chrono::steady_clock::time_point> retryAt;
   auto retryInterval = 2s;
   auto pollInterval = 2s;
+  bool counterFailurePending = false;
   unsigned int verifiedPolls = 0;
   std::unique_lock lock(m_mutex);
   while (true)
@@ -215,7 +216,8 @@ void CAudioCapabilityServicePS5::Process()
         [this] { return m_stopping || m_pending || m_reconfigurePending; });
     if (m_stopping)
       return;
-    while (m_reconfigurePending)
+    // Publish the refresh result before asking AudioEngine to reopen the device.
+    while (m_reconfigurePending && !m_pending)
     {
       lock.unlock();
       NotifyChanged();
@@ -230,7 +232,34 @@ void CAudioCapabilityServicePS5::Process()
       lock.lock();
       if (m_stopping)
         return;
-      pollInterval = counters ? 2s : std::min(pollInterval * 2, 30s);
+      if (!counters)
+      {
+        if (lastCounters && !counterFailurePending)
+        {
+          counterFailurePending = true;
+          pollInterval = 2s;
+          CLog::Log(LOGWARNING,
+                    "PS5 audio HDMI watcher: counter query failed; retaining capabilities "
+                    "until the next check");
+          continue;
+        }
+
+        pollInterval = std::min(pollInterval * 2, 30s);
+        if (lastCounters)
+        {
+          retryAt.reset();
+          retryInterval = 2s;
+          m_state.InvalidateConnection();
+          m_reconfigurePending = true;
+          m_monitor = {};
+          lastCounters.reset();
+          CLog::Log(LOGERROR, "PS5 audio HDMI watcher: observation failed; capabilities invalidated");
+        }
+        continue;
+      }
+
+      counterFailurePending = false;
+      pollInterval = 2s;
       if (counters != lastCounters)
       {
         retryAt.reset();
@@ -240,14 +269,9 @@ void CAudioCapabilityServicePS5::Process()
         m_reconfigurePending = true;
         m_monitor = {};
         lastCounters = counters;
-        if (counters)
-        {
-          CLog::Log(LOGINFO, "PS5 audio HDMI watcher: counters changed; refreshing capabilities");
-          m_request = m_state.BeginRefresh();
-          m_pending = true;
-        }
-        else
-          CLog::Log(LOGERROR, "PS5 audio HDMI watcher: observation failed; capabilities invalidated");
+        CLog::Log(LOGINFO, "PS5 audio HDMI watcher: counters changed; refreshing capabilities");
+        m_request = m_state.BeginRefresh();
+        m_pending = true;
       }
       else if (counters)
       {
@@ -271,6 +295,7 @@ void CAudioCapabilityServicePS5::Process()
     const auto before = QueryHdmiConnectionCountersPS5();
     AudioMonitorQueryResult monitor = QueryAudioMonitorPS5();
     HdmiAudioCapabilities capabilities = QueryAudioEdidPS5();
+    const bool rawEdidAcquired = capabilities.valid;
     if (!capabilities.valid && monitor.status == AudioMonitorProbeResult::SUCCESS)
     {
       auto native = ParseNativeAudioMonitorCapabilities(monitor.records);
@@ -298,6 +323,23 @@ void CAudioCapabilityServicePS5::Process()
     pollInterval = before && after ? 2s : std::min(pollInterval * 2, 30s);
     if (!before || !after || before != after)
     {
+      const bool countersChanged =
+          (before && after && before != after) ||
+          (lastCounters &&
+           ((before && before != lastCounters) || (after && after != lastCounters)));
+      if (!countersChanged && lastCounters && !counterFailurePending)
+      {
+        counterFailurePending = true;
+        m_state.CompleteRefresh(request, current.detected);
+        retryAt = std::chrono::steady_clock::now() + retryInterval;
+        retryInterval = std::min(retryInterval * 2, 30s);
+        pollInterval = 2s;
+        CLog::Log(LOGWARNING,
+                  "PS5 audio HDMI watcher: counter query failed during acquisition; "
+                  "retaining previous capabilities and retrying");
+        continue;
+      }
+
       retryAt.reset();
       retryInterval = 2s;
       m_state.InvalidateConnection();
@@ -311,6 +353,7 @@ void CAudioCapabilityServicePS5::Process()
       m_state.CompleteRefresh(m_state.BeginRefresh(), std::move(failed));
       continue;
     }
+    counterFailurePending = false;
     if (lastCounters != after)
     {
       retryAt.reset();
@@ -334,7 +377,7 @@ void CAudioCapabilityServicePS5::Process()
         current.detected.codecs != published.detected.codecs ||
         current.detected.descriptors != published.detected.descriptors)
       m_reconfigurePending = true;
-    if (acquired)
+    if (acquired && rawEdidAcquired)
     {
       retryAt.reset();
       retryInterval = 2s;

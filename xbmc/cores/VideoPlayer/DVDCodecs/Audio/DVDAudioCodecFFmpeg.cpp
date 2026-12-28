@@ -82,7 +82,16 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
   m_channels = 0;
   av_channel_layout_uninit(&m_pCodecContext->ch_layout);
 
-  if (hints.channels > 0 && hints.channellayout > 0)
+  if (hints.channelLayout)
+  {
+    if (av_channel_layout_copy(&m_pCodecContext->ch_layout, hints.channelLayout.get()) < 0)
+    {
+      CLog::Log(LOGERROR, "CDVDAudioCodecFFmpeg::Open - unable to copy channel layout");
+      Dispose();
+      return false;
+    }
+  }
+  else if (hints.channels > 0 && hints.channellayout > 0)
   {
     m_pCodecContext->ch_layout.order = AV_CHANNEL_ORDER_NATIVE;
     m_pCodecContext->ch_layout.nb_channels = hints.channels;
@@ -93,7 +102,9 @@ bool CDVDAudioCodecFFmpeg::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options
     av_channel_layout_default(&m_pCodecContext->ch_layout, hints.channels);
   }
 
-  m_hint_layout = m_pCodecContext->ch_layout.u.mask;
+  m_hint_layout = m_pCodecContext->ch_layout.order == AV_CHANNEL_ORDER_NATIVE
+                      ? m_pCodecContext->ch_layout.u.mask
+                      : 0;
 
   m_pCodecContext->sample_rate = hints.samplerate;
   m_pCodecContext->block_align = hints.blockalign;
@@ -311,6 +322,8 @@ int CDVDAudioCodecFFmpeg::GetData(uint8_t** dst)
 
     m_format.m_dataFormat = GetDataFormat();
     m_format.m_channelLayout = GetChannelMap();
+    if (m_format.m_channelLayout.Count() == 0)
+      return 0;
     m_format.m_sampleRate = GetSampleRate();
     m_format.m_frameSize = m_format.m_channelLayout.Count() *
                            CAEUtil::DataFormatToBits(m_format.m_dataFormat) >> 3;
@@ -405,6 +418,35 @@ static unsigned count_bits(int64_t value)
 
 void CDVDAudioCodecFFmpeg::BuildChannelMap()
 {
+  const auto& channelLayout = m_pCodecContext->ch_layout;
+  if (channelLayout.order == AV_CHANNEL_ORDER_CUSTOM)
+  {
+    m_channels = 0;
+    m_layout = 0;
+    m_channelLayout.Reset();
+    for (int i = 0; i < channelLayout.nb_channels; ++i)
+    {
+      const auto channel = av_channel_layout_channel_from_index(&channelLayout, i);
+      if (channel < 0 || channel >= 64)
+      {
+        CLog::Log(LOGERROR, "CDVDAudioCodecFFmpeg::BuildChannelMap - unsupported channel {}",
+                  static_cast<int>(channel));
+        m_channelLayout.Reset();
+        return;
+      }
+      const auto mapped = CAEUtil::GetAEChannelLayout(uint64_t{1} << channel);
+      if (mapped.Count() != 1)
+      {
+        CLog::Log(LOGERROR, "CDVDAudioCodecFFmpeg::BuildChannelMap - unsupported channel {}",
+                  static_cast<int>(channel));
+        m_channelLayout.Reset();
+        return;
+      }
+      m_channelLayout += mapped[0];
+    }
+    return;
+  }
+
   int codecChannels = m_pCodecContext->ch_layout.nb_channels;
   uint64_t codecChannelLayout = m_pCodecContext->ch_layout.u.mask;
   if (m_channels == codecChannels && m_layout == codecChannelLayout)

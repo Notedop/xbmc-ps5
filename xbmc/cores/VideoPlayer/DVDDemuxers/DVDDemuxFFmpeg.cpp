@@ -1857,10 +1857,26 @@ CDemuxStream* CDVDDemuxFFmpeg::AddStream(int streamIdx)
       {
         CDemuxStreamAudioFFmpeg* st = new CDemuxStreamAudioFFmpeg(pStream);
         stream = st;
-        int codecparChannels = pStream->codecpar->ch_layout.nb_channels;
-        int codecparChannelLayout = pStream->codecpar->ch_layout.u.mask;
-        st->iChannels = codecparChannels;
-        st->iChannelLayout = codecparChannelLayout;
+        const auto& channelLayout = pStream->codecpar->ch_layout;
+        st->iChannels = channelLayout.nb_channels;
+        if (channelLayout.order == AV_CHANNEL_ORDER_NATIVE)
+          st->iChannelLayout = channelLayout.u.mask;
+        else if (channelLayout.order != AV_CHANNEL_ORDER_UNSPEC)
+        {
+          auto layout = std::shared_ptr<AVChannelLayout>(
+              new AVChannelLayout{}, [](AVChannelLayout* value)
+              {
+                av_channel_layout_uninit(value);
+                delete value;
+              });
+          if (av_channel_layout_copy(layout.get(), &channelLayout) < 0)
+          {
+            CLog::Log(LOGERROR, "CDVDDemuxFFmpeg::AddStream - unable to copy audio channel layout");
+            delete st;
+            return nullptr;
+          }
+          st->m_channelLayout = std::move(layout);
+        }
         st->iSampleRate = pStream->codecpar->sample_rate;
         st->iBlockAlign = pStream->codecpar->block_align;
 

@@ -76,6 +76,7 @@ void CDVDStreamInfo::Clear()
   bitrate    = 0;
   bitspersample = 0;
   channellayout = 0;
+  channelLayout.reset();
 
   orientation = 0;
   bitdepth = 0;
@@ -166,6 +167,14 @@ bool CDVDStreamInfo::Equal(const CDVDStreamInfo& right, int compare)
   ||  channellayout != right.channellayout)
     return false;
 
+  if (channelLayout && right.channelLayout)
+  {
+    if (av_channel_layout_compare(channelLayout.get(), right.channelLayout.get()) != 0)
+      return false;
+  }
+  else if (channelLayout || right.channelLayout)
+    return false;
+
   // SUBTITLE
 
   // Crypto
@@ -245,6 +254,7 @@ void CDVDStreamInfo::Assign(const CDVDStreamInfo& right, bool withextradata)
   bitrate       = right.bitrate;
   bitspersample = right.bitspersample;
   channellayout = right.channellayout;
+  channelLayout = right.channelLayout;
 
   // SUBTITLE
 }
@@ -280,6 +290,7 @@ void CDVDStreamInfo::Assign(const CDemuxStream& right, bool withextradata)
     bitrate       = stream->iBitRate;
     bitspersample = stream->iBitsPerSample;
     channellayout = stream->iChannelLayout;
+    channelLayout = stream->m_channelLayout;
   }
   else if (right.type == StreamType::VIDEO)
   {

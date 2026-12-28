@@ -196,6 +196,7 @@ public:
   int iBitRate{0};
   int iBitsPerSample{0};
   uint64_t iChannelLayout{0};
+  std::shared_ptr<const AVChannelLayout> m_channelLayout;
   std::string m_channelLayoutName;
 };
 

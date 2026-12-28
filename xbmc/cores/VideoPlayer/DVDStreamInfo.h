@@ -99,6 +99,7 @@ public:
   int blockalign;
   int bitspersample;
   uint64_t channellayout;
+  std::shared_ptr<const AVChannelLayout> channelLayout;
 
   // SUBTITLE
 

@@ -359,7 +359,9 @@ tools/buildsteps/ps5/deploy <console-host>
 This only validates and uploads an existing stage. It never compiles, packages,
 launches or closes an application. `STAGE` overrides the configured
 `PS5_PACKAGE_STAGE` (otherwise `BUILD/title`); keep the matching prepared SDK
-and dependency map available for title verification. Missing or invalid title
+and dependency map available for title verification. Deployment selects both
+from `BUILD/CMakeCache.txt`, not ambient `PS5_NATIVE_RUNTIME_SDK` or
+`PS5_NATIVE_DEPENDS_MAP` overrides. Missing or invalid title
 verification receipts stop deployment. `PS5_HOST` alone never authorizes upload.
 `PS5_FTP_PORT` defaults to `2121`, and `PS5_DEPLOY_JOBS` to `8` (range 1–8).
 Uploads preserve the console's `config.json` and always resend the launcher and

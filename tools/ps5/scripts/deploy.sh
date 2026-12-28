@@ -10,6 +10,10 @@ HOST="$1"
 [[ "$HOST" =~ ^[a-zA-Z0-9._:-]+$ ]] && [[ "$HOST" != -* ]] || {
   echo "Invalid console host" >&2; exit 1; }
 BUILD="${BUILD:-$ROOT/build/ps5-release}"
+[ -f "$BUILD/CMakeCache.txt" ] || {
+  echo "!! Missing $BUILD/CMakeCache.txt; run tools/buildsteps/ps5/configure-xbmc first" >&2
+  exit 1
+}
 cache_path() { sed -n "s/^$1:[^=]*=//p" "$BUILD/CMakeCache.txt"; }
 STAGE="${STAGE:-$(cache_path PS5_PACKAGE_STAGE)}"
 STAGE="${STAGE:-$BUILD/title}"
@@ -27,8 +31,12 @@ STAGE="$(realpath -ms "$STAGE")"
 STAGE="$(realpath -e "$STAGE")"
 exec 9>"$STAGE.lock"
 flock -n 9 || { echo "!! Stage is in use: $STAGE" >&2; exit 1; }
-SDK="${PS5_NATIVE_RUNTIME_SDK:-$(cache_path PS5_NATIVE_RUNTIME_SDK)}"
-MAP="${PS5_NATIVE_DEPENDS_MAP:-$(cache_path PS5_NATIVE_DEPENDS_MAP)}"
+SDK="$(cache_path PS5_NATIVE_RUNTIME_SDK)"
+MAP="$(cache_path PS5_NATIVE_DEPENDS_MAP)"
+[ -n "$SDK" ] && [ -n "$MAP" ] || {
+  echo "!! Missing configured native SDK or dependency map; run tools/buildsteps/ps5/configure-xbmc first" >&2
+  exit 1
+}
 APP="$STAGE/app"
 TITLE_ID="$(python3 - "$APP/sce_sys/param.json" <<'PY'
 import json, re, sys

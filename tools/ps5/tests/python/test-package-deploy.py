@@ -21,6 +21,15 @@ class TestPackageDeploy(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.capture = self.root / "arguments"
+        self.verify_capture = self.root / "verify-arguments"
+        self.build = self.root / "build"
+        self.build.mkdir()
+        self.cache = self.build / "CMakeCache.txt"
+        self.sdk = self.root / "configured sdk"
+        self.archive_map = self.root / "configured map.json"
+        self.cache.write_text(
+            f"PS5_NATIVE_RUNTIME_SDK:PATH={self.sdk}\n"
+            f"PS5_NATIVE_DEPENDS_MAP:FILEPATH={self.archive_map}\n")
         self.lftp = self.root / "lftp"
         self.lftp.write_text(
             '#!/bin/sh\nprintf "%s\\0" "$@" > "$CAPTURE"\n'
@@ -30,6 +39,7 @@ class TestPackageDeploy(unittest.TestCase):
         python = self.root / "python3"
         python.write_text('#!/bin/sh\ncase "$1" in\n'
                           '  */verify-shared-title.py|*/native_contract.py|*/native_graphics.py)\n'
+                          '    printf "%s\\n" "$@" >> "$VERIFY_CAPTURE"\n'
                           '    exit "${VERIFY_RESULT:-0}";;\n'
                           '  *) exec /usr/bin/python3 "$@";;\nesac\n')
         python.chmod(0o755)
@@ -45,14 +55,43 @@ class TestPackageDeploy(unittest.TestCase):
             **os.environ,
             "PATH": str(self.root) + os.pathsep + os.defpath,
             "CAPTURE": str(self.capture), "STAGE": str(self.stage),
+            "VERIFY_CAPTURE": str(self.verify_capture), "BUILD": str(self.build),
+            "WORKSPACE": str(HERE.parents[1]),
             "PS5_NATIVE_RUNTIME_SDK": str(self.root / "sdk"),
             "PS5_NATIVE_DEPENDS_MAP": str(self.root / "map"),
         }
 
-    def run_deploy(self, host="console.invalid", **env):
+    def run_deploy(self, host="console.invalid", wrapper=False, **env):
+        script = HERE.parents[1] / "tools/buildsteps/ps5/deploy" if wrapper else \
+            HERE / "scripts/deploy.sh"
         return subprocess.run(
-            [shutil.which("bash"), str(HERE / "scripts/deploy.sh"), *([host] if host is not None else [])],
+            [shutil.which("bash"), str(script), *([host] if host is not None else [])],
             env={**self.env, **env}, text=True, capture_output=True)
+
+    def test_verification_uses_configured_inputs_not_ambient_defaults(self):
+        for wrapper in (False, True):
+            with self.subTest(wrapper=wrapper):
+                self.verify_capture.unlink(missing_ok=True)
+                result = self.run_deploy(wrapper=wrapper)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                arguments = self.verify_capture.read_text().splitlines()
+                for flag, expected in (("--sdk", self.sdk), ("--prepared-sdk", self.sdk),
+                                       ("--archive-map", self.archive_map)):
+                    values = [arguments[i + 1] for i, arg in enumerate(arguments) if arg == flag]
+                    self.assertTrue(values, flag)
+                    self.assertEqual(set(values), {str(expected)})
+
+    def test_missing_build_configuration_blocks_upload(self):
+        for contents in (None, "PS5_NATIVE_RUNTIME_SDK:PATH=\n"):
+            with self.subTest(contents=contents):
+                if contents is None:
+                    self.cache.unlink()
+                else:
+                    self.cache.write_text(contents)
+                result = self.run_deploy()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("configure-xbmc", result.stderr)
+                self.assertFalse(self.capture.exists())
 
     def test_ambient_host_does_not_authorize_upload(self):
         for host in (None, ""):

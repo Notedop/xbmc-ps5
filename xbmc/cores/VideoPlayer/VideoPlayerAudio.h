@@ -96,6 +96,7 @@ protected:
   CAEStreamInfo::DataType m_passthroughStreamType = CAEStreamInfo::STREAM_TYPE_NULL;
 
   double m_audioClock;
+  bool m_hasAudioTimestamp{false};
 
   CAudioSinkAE m_audioSink; // audio output device
   CDVDClock* m_pClock; // dvd master clock

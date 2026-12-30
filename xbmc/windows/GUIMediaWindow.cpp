@@ -150,10 +150,13 @@ void CGUIMediaWindow::OnWindowUnload()
 CFileItemPtr CGUIMediaWindow::GetCurrentListItem(int offset)
 {
   int item = m_viewControl.GetSelectedItem();
-  if (!m_vecItems->Size() || item < 0)
+  // read once, add-on threads get here while the list is cleared and refilled
+  const int size = m_vecItems->Size();
+  if (!size || item < 0)
     return CFileItemPtr();
-  item = (item + offset) % m_vecItems->Size();
-  if (item < 0) item += m_vecItems->Size();
+  item = (item + offset) % size;
+  if (item < 0)
+    item += size;
   return m_vecItems->Get(item);
 }
 
@@ -770,6 +773,14 @@ bool CGUIMediaWindow::GetDirectory(const std::string &strDirectory, CFileItemLis
       viaNode = GetDirectoryItems(nodeUrl, nodeItems, UseFileDirectories());
       if (viaNode)
       {
+        if (nodeItems.GetPath() != m_libraryFilterDbPath)
+        {
+          // Refresh() keeps the filter path, so move it to the new node query
+          CURL filterPathUrl{nodeItems.GetPath()};
+          if (const CURL oldFilterPathUrl{m_strFilterPath}; oldFilterPathUrl.HasOption("filter"))
+            filterPathUrl.SetOption("filter", oldFilterPathUrl.GetOption("filter"));
+          m_strFilterPath = filterPathUrl.Get();
+        }
         m_libraryFilterDbPath = nodeItems.GetPath();
       }
       else if (XFILE::CDirectory::Exists(m_libraryFilterNodePath, false))

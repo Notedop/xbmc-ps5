@@ -360,7 +360,8 @@ public:
   int SetDetailsForEpisode(CVideoInfoTag& details,
                            const KODI::ART::Artwork& artwork,
                            int idShow,
-                           int idEpisode = -1);
+                           int idEpisode = -1,
+                           const std::set<std::string, std::less<>>& updatedDetails = {});
 
   /*!
    * @brief The FileInfo structure represents a DB record of the files table.
@@ -1127,6 +1128,12 @@ public:
    \return A path in the format of bluray://removable://<title_ID>/BDMV/PLAYLIST/00000.mpls if found, otherwise an empty string.
    */
   std::string GetRemovableBlurayPath(std::string originalPath);
+
+  /*!
+   * \brief The resume point of a disc in a drive, by the id CMediaManager::GetDiskUniqueId gives.
+   * A Blu-ray's is kept against the playlist last played from it.
+   */
+  bool GetDiscResumeBookMark(const std::string& discId, CBookmark& bookmark);
 
 protected:
   int AddNewMovie(CVideoInfoTag& details);

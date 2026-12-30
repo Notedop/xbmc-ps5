@@ -31,6 +31,7 @@ public:
   CGUIControlGroup* Clone() const override { return new CGUIControlGroup(*this); }
 
   void Process(unsigned int currentTime, CDirtyRegionList &dirtyregions) override;
+  CRect GetDrawnRegion() const override;
   void Render() override;
   void RenderEx() override;
   bool OnAction(const CAction &action) override;
@@ -89,6 +90,7 @@ protected:
   bool m_defaultAlways;
   int m_focusedControl;
   bool m_renderFocusedLast;
+  CRect m_childRegion; ///< region the children are drawn in, in screen coordinates
 private:
   typedef std::vector< std::vector<CGUIControl *> * > COLLECTORTYPE;
 
@@ -110,7 +112,9 @@ private:
 
     COLLECTORTYPE m_items;
     size_t m_stackDepth = 0;
-  }m_idCollector;
+  };
+  // one per thread, as add-on threads send control messages too
+  static thread_local IDCollectorList m_idCollector;
 
   struct IDCollector
   {

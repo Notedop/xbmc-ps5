@@ -33,6 +33,7 @@
 #include "settings/SettingsComponent.h"
 #include "utils/Artwork.h"
 #include "utils/URIUtils.h"
+#include "video/FilenameAttributes.h"
 #include "video/SetInfoTag.h"
 #include "video/VideoDatabase.h"
 #include "video/VideoInfoScanner.h"
@@ -47,6 +48,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -228,6 +230,7 @@ public:
   }
 
   using CVideoInfoScanner::EnumerateSeriesFolder;
+  using CVideoInfoScanner::GetMovieIdentifier;
   using EpisodeResult = CVideoInfoScanner::EpisodeResult;
 
   CVideoDatabase& Database() { return m_database; }
@@ -532,6 +535,12 @@ protected:
     return asset.m_assetType == VideoAssetType::EXTRA && asset.m_idMedia == idMovie;
   }
 
+  bool IsVersionOf(const std::string& path, int idMovie)
+  {
+    const VideoAssetInfo asset{m_db.GetVideoVersionInfo(path)};
+    return asset.m_assetType == VideoAssetType::VERSION && asset.m_idMedia == idMovie;
+  }
+
   int CountExtras()
   {
     return m_db.GetSingleValueInt(m_db.PrepareSQL(
@@ -804,6 +813,66 @@ TEST_F(TestVideoInfoScanner, ABlurayFolderRipIsOneMovie)
   EXPECT_GT(m_db.GetMovieId(disc), 0);
 }
 
+#ifdef HAVE_LIBBLURAY
+// An exported nfo of a stack of a bluray and a dvd records each version on the bluray by its
+// playlist: each is that playlist, and the movie keeps the stack
+TEST_F(TestVideoInfoScanner, TheVersionsAnNfoRecordsForAStackAreThePlaylistsOfItsBluray)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string bluray{BlurayRip(Folder(folder, "Part 1"))};
+  const std::string dvd{DvdRip(Folder(folder, "Part 2"))};
+  // With the streamdetails an export writes, which spare reading the discs
+  const std::string streamDetails{"<fileinfo><streamdetails><video><codec>h264</codec>"
+                                  "<durationinseconds>600</durationinseconds></video>"
+                                  "</streamdetails></fileinfo>"};
+  std::string nfo{"<movies><movie><title>Film</title>" + streamDetails + "</movie>"};
+  for (const int playlist : {805, 806})
+    nfo += "<movie><title>Film</title><playlist>" + std::to_string(playlist) +
+           "</playlist><videoassettitle>Version " + std::to_string(playlist) +
+           "</videoassettitle><videoassettype>1</videoassettype>" + streamDetails + "</movie>";
+  File(URIUtils::GetDirectory(bluray), "index.nfo", nfo + "</movies>");
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  EXPECT_EQ(idMovie, m_db.GetMovieId("stack://" + bluray + " , " + dvd));
+  EXPECT_TRUE(IsVersionOf(URIUtils::GetBlurayPlaylistPath(bluray, 805), idMovie));
+  EXPECT_TRUE(IsVersionOf(URIUtils::GetBlurayPlaylistPath(bluray, 806), idMovie));
+}
+
+// An entry of an exported nfo of a stack that differs from the movie only on a part the stack has
+// lost is placed on the movie's file, so is skipped rather than take it
+TEST_F(TestVideoInfoScanner, AnNfoEntryOfAStackOnTheMoviesFileIsSkipped)
+{
+  const std::string folder{Folder(m_root, "Film (2010)")};
+  const std::string bluray{BlurayRip(Folder(folder, "Part 1"))};
+  const std::string dvd{DvdRip(Folder(folder, "Part 2"))};
+  const std::string streamDetails{"<fileinfo><streamdetails><video><codec>h264</codec>"
+                                  "<durationinseconds>600</durationinseconds></video>"
+                                  "</streamdetails></fileinfo>"};
+  const std::string part1{"<part><file>index.bdmv</file><playlist>800</playlist></part>"};
+  File(URIUtils::GetDirectory(bluray), "index.nfo",
+       "<movies><movie><title>Film</title><stack>" + part1 + "</stack>" + streamDetails +
+           "</movie><movie><title>Film</title><stack>" + part1 +
+           "<part><file>../../Part 3/BDMV/index.bdmv</file><playlist>801</playlist></part>"
+           "</stack><videoassettitle>Director's Cut</videoassettitle>"
+           "<videoassettype>1</videoassettype>" +
+           streamDetails + "</movie></movies>");
+
+  Scan();
+
+  ASSERT_EQ(1, CountMovies());
+  const int idMovie{m_db.GetSingleValueInt("SELECT idMovie FROM movie")};
+  const std::string movie{"stack://" + URIUtils::GetBlurayPlaylistPath(bluray, 800) + " , " + dvd};
+  EXPECT_EQ(idMovie, m_db.GetMovieId(movie));
+  // The entry would otherwise have renamed the movie's only version
+  EXPECT_TRUE(IsVersionOf(movie, idMovie));
+  EXPECT_NE("Director's Cut", m_db.GetVideoVersionInfo(movie).m_assetTypeName);
+  EXPECT_EQ(1, m_db.GetSingleValueInt("SELECT COUNT(*) FROM videoversion"));
+}
+#endif
+
 TEST_F(TestVideoInfoScanner, PlaylistsOfADiscAlreadyInTheLibraryKeepTheirMovie)
 {
   const std::string disc{File(Folder(m_root, "Film (2010)"), "FILM.iso")};
@@ -1026,6 +1095,74 @@ TEST_F(TestVideoInfoScanner, AnEditionInTheFileNameNamesTheMoviesVersion)
   Scan();
 
   EXPECT_EQ("Director's Cut", m_db.GetVideoVersionInfo(movie).m_assetTypeName);
+}
+
+// The identifier a movie is looked up by. Only a python scraper is given one, which the test
+// scraper isn't, so the identifier is asked for directly.
+
+namespace
+{
+class TestVideoInfoScannerMovieIdentifier : public TestVideoInfoScanner
+{
+protected:
+  void SetUp() override
+  {
+    TestVideoInfoScanner::SetUp();
+    m_metadataSources = AdvancedSettings()->m_videoScannerMetadataSources;
+    AdvancedSettings()->m_videoScannerMetadataSources = {"tmdb", "imdb"};
+  }
+
+  void TearDown() override
+  {
+    AdvancedSettings()->m_videoScannerMetadataSources = m_metadataSources;
+    TestVideoInfoScanner::TearDown();
+  }
+
+  static std::shared_ptr<CAdvancedSettings> AdvancedSettings()
+  {
+    return CServiceBroker::GetSettingsComponent()->GetAdvancedSettings();
+  }
+
+  bool GetMovieIdentifier(const std::string& path, bool bDirNames)
+  {
+    const TestScanner scanner{m_settings};
+    return scanner.GetMovieIdentifier(CFileItem{path, false}, bDirNames,
+                                      CFilenameAttributes{URIUtils::GetFileName(path), nullptr},
+                                      m_identifierType, m_identifier);
+  }
+
+  std::string m_identifierType;
+  std::string m_identifier;
+
+private:
+  std::unordered_set<std::string> m_metadataSources;
+};
+} // namespace
+
+TEST_F(TestVideoInfoScannerMovieIdentifier, TheFolderNameGivesTheIdentifierWhenFolderNamesAreUsed)
+{
+  const std::string movie{URIUtils::AddFileToFolder(m_root, "Film (2010) {tmdb=603}", "ww.mkv")};
+
+  ASSERT_TRUE(GetMovieIdentifier(movie, true));
+  EXPECT_EQ("tmdb", m_identifierType);
+  EXPECT_EQ("603", m_identifier);
+}
+
+TEST_F(TestVideoInfoScannerMovieIdentifier, TheFolderNameGivesNoIdentifierWhenFolderNamesAreNotUsed)
+{
+  const std::string movie{URIUtils::AddFileToFolder(m_root, "Film (2010) {tmdb=603}", "ww.mkv")};
+
+  EXPECT_FALSE(GetMovieIdentifier(movie, false));
+}
+
+TEST_F(TestVideoInfoScannerMovieIdentifier, TheFileNameGivesTheIdentifierBeforeTheFolderName)
+{
+  const std::string movie{URIUtils::AddFileToFolder(m_root, "Film (2010) {tmdb=603}",
+                                                    "Film (2010) {imdb=tt0133093}.mkv")};
+
+  ASSERT_TRUE(GetMovieIdentifier(movie, true));
+  EXPECT_EQ("imdb", m_identifierType);
+  EXPECT_EQ("tt0133093", m_identifier);
 }
 
 // Movies looked up with a scraper

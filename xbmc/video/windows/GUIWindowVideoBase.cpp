@@ -42,6 +42,7 @@
 #include "playlists/PlayList.h"
 #include "playlists/PlayListFactory.h"
 #include "playlists/PlayListFileItemClassify.h"
+#include "playlists/SmartPlayList.h"
 #include "profiles/ProfileManager.h"
 #include "resources/LocalizeStrings.h"
 #include "resources/ResourcesComponent.h"
@@ -134,6 +135,7 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
   switch ( message.GetMessage() )
   {
   case GUI_MSG_WINDOW_DEINIT:
+    m_restartThumbLoader = false;
     if (m_thumbLoader.IsLoading())
       m_thumbLoader.StopThread();
     m_database.Close();
@@ -232,6 +234,25 @@ bool CGUIWindowVideoBase::OnMessage(CGUIMessage& message)
         return CGUIMediaWindow::OnMessage(message);
       }
       break;
+    case GUI_MSG_PLAYBACK_AVSTARTED:
+    {
+      // queued after the player's switch to fullscreen, which deinitializes the window. External
+      // players do not switch, the loader restarts once they stop.
+      const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
+      if (m_restartThumbLoader && !appPlayer->IsExternalPlaying())
+        CServiceBroker::GetAppMessenger()->PostMsg(TMSG_CALLBACK, -1, -1,
+                                                   &m_restartThumbLoaderCallback);
+      break;
+    }
+    case GUI_MSG_PLAYBACK_ERROR:
+    case GUI_MSG_PLAYBACK_STOPPED:
+    case GUI_MSG_PLAYBACK_ENDED:
+    {
+      const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
+      if (!appPlayer->IsPlaying() && !appPlayer->HasNextItem())
+        RestartThumbLoader();
+      break;
+    }
     case GUI_MSG_SEARCH:
       OnSearch();
       break;
@@ -283,7 +304,7 @@ bool CGUIWindowVideoBase::OnItemInfo(const CFileItem& fileItem)
 
   VIDEO::SScanSettings settings;
   bool foundDirectly = false;
-  const ADDON::ScraperPtr scraper = m_database.GetScraperForPath(strDir, settings, foundDirectly);
+  ADDON::ScraperPtr scraper = m_database.GetScraperForPath(strDir, settings, foundDirectly);
 
   if (!fileItem.HasVideoInfoTag() && !scraper && !(fileItem.IsPlugin() || fileItem.IsScript()) &&
       !KODI::VIDEO::UTILS::HasItemVideoDbInformation(fileItem))
@@ -299,7 +320,12 @@ bool CGUIWindowVideoBase::OnItemInfo(const CFileItem& fileItem)
 
   if (scraper && scraper->Content() == ContentType::TVSHOWS && foundDirectly &&
       !settings.parent_name_root) // dont lookup on root tvshow folder
-    return true;
+  {
+    // an add-on can list its items at the root of such a source, show their own information
+    if (!fileItem.IsPlugin() && !fileItem.IsScript())
+      return true;
+    scraper.reset();
+  }
 
   CFileItem item(fileItem);
   if ((VIDEO::IsVideoDb(item) && item.HasVideoInfoTag()) ||
@@ -675,18 +701,30 @@ bool CGUIWindowVideoBase::UpdateMovieListItem(const std::string& listItemPath,
     if (!m_database.Open())
       return false;
 
-    if (VIDEO::IsVideoDb(*m_vecItems))
+    // path.db holds the library path of a smart playlist listing
+    const std::string dbPath{VIDEO::IsVideoDb(*m_vecItems)
+                                 ? m_vecItems->GetPath()
+                                 : m_vecItems->GetProperty("path.db").asString()};
+    if (URIUtils::IsVideoDb(dbPath))
     {
+      // a query by id finds the movie even when a limit leaves it out of the listing
+      const CURL dbUrl{dbPath};
+      PLAYLIST::CSmartPlaylist xsp;
+      const bool hasLimit{dbUrl.HasOption("xsp") && xsp.LoadFromJson(dbUrl.GetOption("xsp")) &&
+                          xsp.GetLimit() > 0};
+
       // the refresh adds the movie again, possibly with a new id, query it the way the listing did
       const CDatabase::Filter filter{
           StringUtils::Format("movie_view.idMovie = {}", item.GetVideoInfoTag()->m_iDbId)};
       CFileItemList items;
-      if (CVideoDatabaseDirectory::GetDirectoryChildType(m_vecItems->GetPath()) ==
-              NodeType::TITLE_MOVIES &&
-          m_database.GetMoviesByWhere(m_vecItems->GetPath(), filter, items) && items.Size() == 1)
+      if (!hasLimit &&
+          CVideoDatabaseDirectory::GetDirectoryChildType(dbPath) == NodeType::TITLE_MOVIES &&
+          m_database.GetMoviesByWhere(dbPath, filter, items) && items.Size() == 1)
       {
         newItem = items.Get(0);
         newItem->SetProperty("ParentPath", listItem->GetProperty("ParentPath"));
+        // the program count holds the order of a smart playlist
+        newItem->SetProgramCount(listItem->GetProgramCount());
       }
     }
     else
@@ -740,6 +778,7 @@ bool CGUIWindowVideoBase::UpdateMovieListItem(const std::string& listItemPath,
   }
 
   // loading the art can open the video file, so it is left to the loader thread
+  m_restartThumbLoader = false;
   m_thumbLoader.Load(*m_vecItems);
 
   RemoveDiscCache(m_vecItems->GetPath());
@@ -1159,10 +1198,16 @@ bool CGUIWindowVideoBase::OnContextButton(int itemNumber, CONTEXT_BUTTON button)
 bool CGUIWindowVideoBase::OnPlayMedia(const std::shared_ptr<CFileItem>& pItem,
                                       const std::string& player)
 {
+  const bool partyMode{g_partyModeManager.IsEnabled(PartyModeContext::VIDEO)};
+  // before the hold, so that the loader stops instead of going on with another item
+  const bool loaderStopped{!partyMode && m_thumbLoader.IsLoading()};
+  if (loaderStopped)
+    m_thumbLoader.StopAsync();
+
   const CBackgroundInfoLoader::CItemHold itemHold{m_thumbLoader, pItem.get()};
 
   // party mode
-  if (g_partyModeManager.IsEnabled(PartyModeContext::VIDEO))
+  if (partyMode)
   {
     PLAYLIST::CPlayList playlistTemp;
     playlistTemp.Add(pItem);
@@ -1186,20 +1231,29 @@ bool CGUIWindowVideoBase::OnPlayMedia(const std::shared_ptr<CFileItem>& pItem,
 
   itemCopy->SetProperty("playlist_type_hint", static_cast<int>(m_guiState->GetPlaylist()));
 
-  if (m_thumbLoader.IsLoading())
-    m_thumbLoader.StopAsync();
-
   CServiceBroker::GetPlaylistPlayer().Play(itemCopy, player);
 
   // Reset force selection flag
   pItem->ClearProperty("force_playlist_selection");
 
-  const auto& components = CServiceBroker::GetAppComponents();
-  const auto appPlayer = components.GetComponent<CApplicationPlayer>();
-  if (!appPlayer->IsPlayingVideo())
-    m_thumbLoader.Load(*m_vecItems);
-
+  if (loaderStopped)
+  {
+    const auto appPlayer{CServiceBroker::GetAppComponents().GetComponent<CApplicationPlayer>()};
+    if (appPlayer->IsPlaying() || appPlayer->HasNextItem())
+      m_restartThumbLoader = true;
+    else
+      m_thumbLoader.Load(*m_vecItems);
+  }
   return true;
+}
+
+void CGUIWindowVideoBase::RestartThumbLoader()
+{
+  if (!m_restartThumbLoader || !IsActive())
+    return;
+
+  m_restartThumbLoader = false;
+  m_thumbLoader.Load(*m_vecItems);
 }
 
 bool CGUIWindowVideoBase::OnPlayMedia(int iItem, const std::string& player)
@@ -1371,6 +1425,7 @@ bool CGUIWindowVideoBase::PlayItem(const std::shared_ptr<CFileItem>& pItem,
 
 bool CGUIWindowVideoBase::Update(const std::string &strDirectory, bool updateFilterPath /* = true */)
 {
+  m_restartThumbLoader = false;
   if (m_thumbLoader.IsLoading())
     m_thumbLoader.StopThread();
 
@@ -1476,6 +1531,7 @@ void CGUIWindowVideoBase::GetGroupedItems(CFileItemList &items)
 
 void CGUIWindowVideoBase::OnFilterItems(const std::string& filter)
 {
+  m_restartThumbLoader = false;
   // stop before the items are changed, the loader thread reads them
   if (m_thumbLoader.IsLoading())
     m_thumbLoader.StopThread();

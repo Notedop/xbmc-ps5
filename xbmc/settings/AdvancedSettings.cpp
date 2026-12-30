@@ -186,6 +186,7 @@ void CAdvancedSettings::Initialize()
     return;
 
   m_audioApplyDrc = -1.0f;
+  m_recoveryTime = 0;
 
   //default hold time of 25 ms, this allows a 20 hertz sine to pass undistorted
   m_limiterHold = 0.025f;
@@ -561,6 +562,16 @@ bool CAdvancedSettings::Load(const CProfileManager &profileManager)
   if (!m_discStubExtensions.empty())
     m_videoExtensions += "|" + m_discStubExtensions;
 
+  // Built after parsing so the defaults apply without an advancedsettings.xml or a
+  // <videoscanner> section.
+  StringUtils::ToLower(m_metadataSourcesPriv);
+  m_videoScannerMetadataSources.clear();
+  for (auto& source : StringUtils::Split(m_metadataSourcesPriv, '|'))
+  {
+    if (!source.empty())
+      m_videoScannerMetadataSources.insert(std::move(source));
+  }
+
   return true;
 }
 
@@ -669,6 +680,10 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
                       20, 80);
     XMLUtils::GetBoolean(pElement, "allowmultichannelfloat", m_AllowMultiChannelFloat);
     XMLUtils::GetBoolean(pElement, "superviseaudiodelay", m_superviseAudioDelay);
+    // Limited to 750 ms because CActiveAE::FlushStream, which a seek uses, gives up after 1 s,
+    // and a flush has to wait while the sink is being opened. When a device fails to open,
+    // the first listed device is tried and this wait runs again, which can exceed that 1 s.
+    XMLUtils::GetInt(pElement, "recoverytime", m_recoveryTime, 0, 750);
   }
 
   pElement = pRootElement->FirstChildElement("x11");
@@ -929,14 +944,11 @@ void CAdvancedSettings::ParseSettingsFile(const std::string &file)
   {
     XMLUtils::GetBoolean(pElement, "ignoreerrors", m_bVideoScannerIgnoreErrors);
 
-    // Adjust the builtin list with the advanced setting then prepare for use.
+    // Adjust the builtin list with the advanced setting.
     if (const TiXmlElement* elem = pElement->FirstChildElement("metadatasources"); elem != nullptr)
       GetCustomExtensions(elem, m_metadataSourcesPriv);
 
     StringUtils::ToLower(m_metadataSourcesPriv);
-    const std::vector<std::string> split = StringUtils::Split(m_metadataSourcesPriv, '|');
-    m_videoScannerMetadataSources = std::unordered_set<std::string>(
-        std::make_move_iterator(split.begin()), std::make_move_iterator(split.end()));
   }
 
   // Backward-compatibility of ExternalPlayer config

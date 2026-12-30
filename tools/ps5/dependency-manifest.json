@@ -11,8 +11,8 @@
     {
       "name": "pacbrew-repo",
       "role": "dependency recipes/packages",
-      "source": "https://github.com/ps5-payload-dev/pacbrew-repo.git",
-      "pin": "722187f0ee246c0d7d57401c8a97de1c7f4e2ff0"
+      "source": "https://github.com/Notedop/pacbrew-repo.git",
+      "pin": "d1c7aded875ba85180b69727644d78b65d7b6113"
     },
     {
       "name": "ps5-opengl",

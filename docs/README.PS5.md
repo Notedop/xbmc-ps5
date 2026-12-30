@@ -88,9 +88,9 @@ older or manually customized SDK, choose a new empty absolute
 `STEP=stubs` now verifies the packaged stubs rather than modifying the SDK.
 
 Pacbrew separately supplies the homebrew libraries and cannot replace the pinned
-SDK. Setup applies checked-in source-location fixes to its recipes without
-changing their archive checksums, preserves the selected `PS5_PAYLOAD_SDK` in
-recipes that otherwise reset it, and uses a UTF-8 locale for source extraction.
+SDK. Setup uses the pinned `Notedop/pacbrew-repo` fork, which includes the recipe
+updates and preserves the selected `PS5_PAYLOAD_SDK`; no local Pacbrew recipe
+patches are applied. Source extraction uses a UTF-8 locale.
 Pacbrew and native-app template revisions come from
 `tools/ps5/dependency-manifest.json`; there is no fallback to a moving branch.
 Setup preserves differently pinned cached checkouts and stops rather than

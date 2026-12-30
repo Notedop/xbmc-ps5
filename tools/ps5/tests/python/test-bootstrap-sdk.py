@@ -119,9 +119,6 @@ class BootstrapSDKTests(unittest.TestCase):
         here = self.root / "tools/ps5"
         for path in assets() + [HERE / "scripts/prepare/bootstrap.sh", HERE / "scripts/prepare/ps5-sdk.sh",
                                 HERE / "scripts/prepare/sce-stubs.sh", HERE / "scripts/prepare/pacbrew.sh",
-                                HERE / "patches/pacbrew-libminizip-source.patch",
-                                HERE / "patches/pacbrew-lua-source.patch",
-                                HERE / "patches/pacbrew-sdk-prefix.patch",
                                 HERE / "dependency-manifest.json",
                                 HERE / "sdk/pacman.conf"]:
             destination = self.root / path.relative_to(ROOT)

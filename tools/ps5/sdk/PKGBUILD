@@ -1,13 +1,13 @@
 pkgname=ps5-payload-sdk
-pkgver=git.b32801f7dacd
-pkgrel=2
+pkgver=git.ca939c8d983a
+pkgrel=1
 pkgdesc="Pinned PS5 payload SDK with Kodi compiler-wrapper fixes and system import stubs"
 arch=('any')
 license=('GPLv3')
 url="https://github.com/ps5-payload-dev/sdk"
 options=(!strip libtool staticlibs)
 groups=('ps5-payload-dev')
-_sdk_commit=b32801f7dacd06210cb08b2f55d5e5dacdb58702
+_sdk_commit=ca939c8d983adfce23df9d58d803695452424e3b
 source=("sdk::git+https://github.com/ps5-payload-dev/sdk.git#commit=${_sdk_commit}"
         "0001-compiler-response-files.patch"
         "check-sdk.py"

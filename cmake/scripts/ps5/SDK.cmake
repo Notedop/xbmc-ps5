@@ -10,14 +10,10 @@ execute_process(
 if(NOT _PS5_SDK_RESULT EQUAL 0)
   message(FATAL_ERROR "${_PS5_SDK_ERROR}")
 endif()
-file(GLOB _PS5_SDK_INPUTS
-     "${_PS5_SDK_ROOT}/tools/ps5/patches/ps5-payload-sdk/*.patch"
-     "${_PS5_SDK_ROOT}/shims/sce_stubs/*.c")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
              "${PS5_PAYLOAD_SDK}/.kodi-sdk.json"
              "${PS5_PAYLOAD_SDK}/bin/prospero-clang"
              "${PS5_PAYLOAD_SDK}/bin/prospero-clang++"
              "${PS5_PAYLOAD_SDK}/bin/ps5-wrapper-args.py"
              "${_PS5_SDK_ROOT}/tools/ps5/scripts/check-sdk.py"
-             "${_PS5_SDK_ROOT}/tools/ps5/sdk/PKGBUILD"
-             ${_PS5_SDK_INPUTS})
+             "${_PS5_SDK_ROOT}/tools/ps5/sdk/PKGBUILD")

@@ -13,7 +13,8 @@ HERE = Path(__file__).resolve().parent
 RECEIPT = ".kodi-sdk.json"
 REQUIRED = (
     "bin/prospero-clang", "bin/prospero-clang++", "bin/ps5-wrapper-args.py",
-    "toolchain/prospero.cmake", "target/lib/libSceVideoOut.so",
+    "toolchain/prospero.cmake", "target/lib/libSceAvSetting.so",
+    "target/lib/libSceVideoOut.so",
     "target/lib/libSceVideodec2.so", "target/lib/libSceMbus.so",
     "target/lib/libSceMediaFrameworkInterface.so", "target/lib/libSceSaveData.so",
     "target/lib/libSceUsbStorage.so",
@@ -33,18 +34,14 @@ def digest(path):
 
 def inputs(directory=None):
     if directory is not None:
-        paths = [directory / "PKGBUILD", directory / "check-sdk.py",
-                 *directory.glob("*.patch"), *directory.glob("*.c")]
+        paths = [directory / "PKGBUILD", directory / "check-sdk.py"]
     else:
-        root = HERE.parents[2]
-        paths = [HERE.parent / "sdk/PKGBUILD", Path(__file__).resolve(),
-                 *HERE.parent.glob("patches/ps5-payload-sdk/*.patch"),
-                 *root.glob("shims/sce_stubs/*.c")]
+        paths = [HERE.parent / "sdk/PKGBUILD", Path(__file__).resolve()]
     files = {path.name: digest(path) for path in paths}
     recipe = next(path for path in paths if path.name == "PKGBUILD").read_text()
     revision = re.search(r"^_sdk_commit=([0-9a-f]{40})$", recipe, re.MULTILINE)
     if not revision:
-        raise ValueError("SDK recipe must pin a full upstream commit")
+        raise ValueError("SDK recipe must pin a full SDK commit")
     return {"revision": revision.group(1), "files": files}
 
 

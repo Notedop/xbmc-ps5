@@ -1,40 +1,17 @@
 pkgname=ps5-payload-sdk
-pkgver=git.ca939c8d983a
+pkgver=git.8fbb544c697c
 pkgrel=1
-pkgdesc="Pinned PS5 payload SDK with Kodi compiler-wrapper fixes and system import stubs"
+pkgdesc="Pinned PS5 payload SDK from the maintained Notedop fork"
 arch=('any')
 license=('GPLv3')
-url="https://github.com/ps5-payload-dev/sdk"
+url="https://github.com/Notedop/ps5-payload-dev-sdk"
 options=(!strip libtool staticlibs)
 groups=('ps5-payload-dev')
-_sdk_commit=ca939c8d983adfce23df9d58d803695452424e3b
-source=("sdk::git+https://github.com/ps5-payload-dev/sdk.git#commit=${_sdk_commit}"
-        "0001-compiler-response-files.patch"
-        "check-sdk.py"
-        "libSceAvSetting.c"
-        "libSceMbus.c"
-        "libSceMediaFrameworkInterface.c"
-        "libSceSaveData.c"
-        "libSceUsbStorage.c"
-        "libSceVideodec2.c")
+_sdk_commit=8fbb544c697c17a7b736d897cc25ab56682b1bba
+source=("sdk::git+https://github.com/Notedop/ps5-payload-dev-sdk.git#commit=${_sdk_commit}"
+        "check-sdk.py")
 sha256sums=('SKIP'
-            'e1c13e7fd0e7b4c8ca66a2780456a420efae3a772b188b18d97cdfbc04fabee9'
-            '91c7054d4ca1e5f6b2c62b3109a7d40bbb78ec370becb14892e04ea8774ed42a'
-            '20a8d2e7b1e8789006226ac9777af3bb56a660131656a78c01f18999012081da'
-            '04b27d7ddd41124aab2aac437c5d8a7d9f34d7d23c9ab47d7fc44abccb345632'
-            'debf8339fea7bf43be95a422a3939ac6b34012ca7b8be45f11ba84bb0f70baf0'
-            'f13f4539439d39ac2eeafdf46c190fae9c43ca143ade3c8b221965b9102e02a3'
-            '6b00703db5a760fd915f4cf91d49557de897891504b0eaabbede3a835856f588'
-            '309e16c371442e3d4629d1bf7ed5d72ff3376030ef43c87ae79717f57485167c')
-
-prepare() {
-    cd "${srcdir}/sdk"
-    patch -Np1 -i "${srcdir}/0001-compiler-response-files.patch"
-    cp "${srcdir}"/libSce*.c sce_stubs/
-    if ! grep -qw sceVideoOutVrrUnpegFromFixedRate sce_stubs/libSceVideoOut.c; then
-        printf '\nvoid sceVideoOutVrrUnpegFromFixedRate(void) {}\n' >> sce_stubs/libSceVideoOut.c
-    fi
-}
+            'c596f0c3ec03311c47ded4ae7bc2268cac1f41e25f044dbe5b24932f3c9b6df1')
 
 build() {
     make -C "${srcdir}/sdk"

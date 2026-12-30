@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
-"""Verify pinned SDK packaging, qualification and response-file wrappers."""
+"""Verify pinned SDK packaging and qualification."""
 
 import ps5_test_paths
 import importlib.util
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
-from native_c_link import Elf
 
 HERE = ps5_test_paths.HERE
 ROOT = ps5_test_paths.ROOT
@@ -22,9 +20,7 @@ SPEC.loader.exec_module(CHECK)
 
 
 def assets():
-    return [HERE / "sdk/PKGBUILD", HERE / "scripts/check-sdk.py",
-            *HERE.glob("patches/ps5-payload-sdk/*.patch"),
-            *ROOT.glob("shims/sce_stubs/*.c")]
+    return [HERE / "sdk/PKGBUILD", HERE / "scripts/check-sdk.py"]
 
 
 def fixture_sdk(root):
@@ -74,17 +70,12 @@ class SDKReceiptTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid SDK receipt path"):
             CHECK.verify(self.sdk)
 
-    def test_new_custom_stub_is_required_but_old_receipt_can_be_upgraded(self):
+    def test_fork_stub_is_required(self):
         path = self.sdk / CHECK.RECEIPT
         saved = json.loads(path.read_text())
         del saved["files"]["target/lib/libSceAvSetting.so"]
         path.write_text(json.dumps(saved))
         with self.assertRaisesRegex(ValueError, "omits required"):
-            CHECK.verify(self.sdk)
-        del saved["inputs"]["files"]["libSceAvSetting.c"]
-        path.write_text(json.dumps(saved))
-        CHECK.verify(self.sdk, match_inputs=False)
-        with self.assertRaisesRegex(ValueError, "recipe/customizations differ"):
             CHECK.verify(self.sdk)
 
     def test_staged_inputs_match_recipe_and_manifest_has_no_competing_pin(self):
@@ -102,6 +93,8 @@ class SDKReceiptTests(unittest.TestCase):
         sources, checksums = rows[:count], rows[count:]
         self.assertEqual(len(sources), len(checksums))
         self.assertEqual(set(sources[1:]), {path.name for path in assets()} - {"PKGBUILD"})
+        self.assertTrue(sources[0].startswith(
+            "sdk::git+https://github.com/Notedop/ps5-payload-dev-sdk.git#commit="))
         self.assertIn("#commit=" + CHECK.inputs()["revision"], sources[0])
         for name, checksum in zip(sources[1:], checksums[1:]):
             self.assertEqual(CHECK.digest(directory / name), checksum, name)
@@ -222,8 +215,7 @@ class BootstrapSDKTests(unittest.TestCase):
         path = self.sdk / CHECK.RECEIPT
         receipt = json.loads(path.read_text())
         receipt["inputs"]["files"]["PKGBUILD"] = "old recipe"
-        del receipt["inputs"]["files"]["libSceAvSetting.c"]
-        del receipt["files"]["target/lib/libSceAvSetting.so"]
+        receipt["inputs"]["files"]["libSceAvSetting.c"] = "legacy source"
         path.write_text(json.dumps(receipt))
         library = self.sdk / "target/user/homebrew/keep.a"
         library.write_text("keep this expensive library")
@@ -313,29 +305,26 @@ class BootstrapSDKTests(unittest.TestCase):
         self.assertNotIn("checkout", self.log.read_text())
 
 
-class SDKWrapperTests(unittest.TestCase):
+class SDKPackageTests(unittest.TestCase):
     def test_real_recipe_build_and_package_record_a_relocatable_sdk(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             source = root / "sdk"
-            shutil.copytree(HERE / "tests/sdk-upstream", source)
-            (source / "sce_stubs").mkdir()
-            (source / "sce_stubs/libSceVideoOut.c").write_text("void sceVideoOutOpen(void) {}\n")
+            source.mkdir()
             for path in assets():
                 shutil.copyfile(path, root / path.name)
             install = []
             for relative in CHECK.required_files(CHECK.inputs()):
                 parent = Path(relative).parent
                 install.append(f'\tmkdir -p "$(DESTDIR)/{parent}"')
+                install.append(f'\tprintf fixture > "$(DESTDIR)/{relative}"')
                 if relative.startswith("bin/"):
-                    install.append(f'\tinstall host/{relative} "$(DESTDIR)/{relative}"')
-                else:
-                    install.append(f'\tprintf fixture > "$(DESTDIR)/{relative}"')
+                    install.append(f'\tchmod 755 "$(DESTDIR)/{relative}"')
             (source / "Makefile").write_text(
                 "all:\n\ttouch built\ninstall:\n" + "\n".join(install) + "\n")
             result = subprocess.run(
                 ["bash", "-c", 'set -e; source "$1"; srcdir="$2"; startdir="$2"; pkgdir="$2/pkg"; '
-                 'export PS5_PAYLOAD_SDK=/test-sdk; prepare; build; package',
+                 'export PS5_PAYLOAD_SDK=/test-sdk; build; package',
                  "package", str(root / "PKGBUILD"), str(root)], text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue((source / "built").is_file())
@@ -344,90 +333,6 @@ class SDKWrapperTests(unittest.TestCase):
             relocated = root / "relocated"
             sdk.rename(relocated)
             CHECK.verify(relocated)
-
-    def test_real_recipe_prepares_wrappers_and_stubs_without_firmware(self):
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            sdk = root / "sdk"
-            shutil.copytree(HERE / "tests/sdk-upstream", sdk)
-            (sdk / "sce_stubs").mkdir()
-            (sdk / "sce_stubs/libSceVideoOut.c").write_text("void sceVideoOutOpen(void) {}\n")
-            for path in assets():
-                shutil.copyfile(path, root / path.name)
-            result = subprocess.run(
-                ["bash", "-c", 'source "$1"; srcdir="$2"; prepare',
-                 "prepare", str(root / "PKGBUILD"), str(root)],
-                text=True, capture_output=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertIn("sceVideoOutVrrUnpegFromFixedRate",
-                          (sdk / "sce_stubs/libSceVideoOut.c").read_text())
-            for path in ROOT.glob("shims/sce_stubs/*.c"):
-                self.assertEqual((sdk / "sce_stubs" / path.name).read_bytes(), path.read_bytes())
-            binary = sdk / "host/bin"
-            for name in ("clang", "clang++"):
-                path = binary / name
-                path.write_text('#!/usr/bin/python3\nimport json,sys\nprint(json.dumps(sys.argv[1:]))\n')
-                path.chmod(0o755)
-            config = binary / "prospero-llvm-config"
-            config.write_text("#!/bin/sh\necho 18.1.3\n")
-            config.chmod(0o755)
-            response = root / "response with spaces.rsp"
-            response.write_text('-c -E "source with spaces.cpp"')
-            nested = root / "nested.rsp"
-            nested.write_text('@"' + str(response) + '"')
-            for wrapper in ("prospero-clang", "prospero-clang++"):
-                for args, expect_crt in [
-                        (["source.cpp"], True), (["-shared", "source.cpp"], False),
-                        *[([flag, "source.cpp"], False) for flag in
-                          ("-c", "-E", "-S", "-M", "-MM", "-fsyntax-only")],
-                        (["@" + str(response)], False), (["@" + str(nested)], False)]:
-                    with self.subTest(wrapper=wrapper, args=args):
-                        result = subprocess.run([str(binary / wrapper), *args],
-                                                text=True, capture_output=True, check=True)
-                        actual = json.loads(result.stdout)
-                        self.assertEqual(any(arg.endswith("/crt1.o") for arg in actual), expect_crt)
-                        self.assertTrue(all(arg in actual for arg in args))
-                for name in ("missing.rsp", "recursive.rsp"):
-                    bad = root / name
-                    if name == "recursive.rsp":
-                        bad.write_text("@" + str(bad))
-                    result = subprocess.run([str(binary / wrapper), "@" + str(bad)],
-                                            text=True, capture_output=True)
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("PS5 compiler wrapper", result.stderr)
-
-
-@unittest.skipUnless(shutil.which("clang-18") and shutil.which("ld.lld"),
-                     "Clang 18 and LLD required")
-class SDKStubTests(unittest.TestCase):
-    def test_compact_stubs_preserve_function_exports_and_sonames(self):
-        counts = {"libSceMbus": 132, "libSceMediaFrameworkInterface": 139,
-                  "libSceSaveData": 105, "libSceUsbStorage": 24, "libSceVideodec2": 9}
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            for module, count in counts.items():
-                with self.subTest(module=module):
-                    source = ROOT / "shims/sce_stubs" / (module + ".c")
-                    names = re.findall(r"^STUB\((\w+)\);$", source.read_text(), re.MULTILINE)
-                    self.assertEqual(len(names), count)
-                    original = root / (module + "-expanded.c")
-                    original.write_text("".join(
-                        f'asm(".global {name}\\n.type {name} @function\\n{name}:\\n");\n'
-                        for name in names))
-                    exports = []
-                    for index, path in enumerate((source, original)):
-                        obj, lib = root / f"{index}.o", root / f"{index}.so"
-                        subprocess.run(["clang-18", "-target", "x86_64-sie-ps5",
-                                        "-ffreestanding", "-fPIC", "-c", str(path),
-                                        "-o", str(obj)], check=True, capture_output=True)
-                        subprocess.run(["ld.lld", "-shared", "--soname=" + module + ".sprx",
-                                        str(obj), "-o", str(lib)], check=True, capture_output=True)
-                        exports.append({name: row[1:] for name, row in
-                                        Elf(lib.read_bytes()).symbols(".dynsym") if name})
-                    self.assertEqual(exports[0], exports[1])
-                    self.assertEqual(set(exports[0]), set(names))
-                    self.assertTrue(all(row[0] == 18 for row in exports[0].values()))
-
 
 if __name__ == "__main__":
     unittest.main()

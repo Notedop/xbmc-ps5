@@ -73,14 +73,15 @@ The equivalent argument form is `bash tools/ps5/scripts/prepare/bootstrap.sh STE
 That compatibility step delegates to the same Make recipe used by
 `make-depends`; bootstrap does not maintain a second graphics build.
 SDK setup (`STEP=sdk`) builds the pinned SDK using `tools/ps5/sdk/PKGBUILD` and
-installs its package with pacman. The recipe applies Kodi's compiler-wrapper
-response-file fixes and builds the sources in `shims/sce_stubs`, including the
-additional system libraries and VideoOut VRR export. Neither a local `~/sdk`
-checkout nor firmware dumps are required.
+installs its package with pacman. It uses the pinned
+[`Notedop/ps5-payload-dev-sdk`](https://github.com/Notedop/ps5-payload-dev-sdk)
+fork, which includes the compiler-wrapper response-file fixes, additional system
+import libraries and VideoOut VRR export. No local SDK patches are applied.
+Neither a local SDK checkout nor firmware dumps are required.
 
-The installed `.kodi-sdk.json` receipt binds the recipe, patches, stub sources and
-installed SDK files. Matching installations are verified and reused; recipe
-updates rebuild only the SDK package and update a qualified pacman-owned
+The installed `.kodi-sdk.json` receipt binds the recipe, pinned SDK revision,
+receipt checker and installed SDK files. Matching installations are verified and
+reused; recipe updates rebuild only the SDK package and update a qualified pacman-owned
 installation without deleting homebrew libraries. Changed installed files or an
 installation without a receipt stop setup rather than being overwritten. For an
 older or manually customized SDK, choose a new empty absolute

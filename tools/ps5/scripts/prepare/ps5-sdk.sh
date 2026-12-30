@@ -21,8 +21,7 @@ fi
 prefix_identity="$(printf '%s' "$SDK" | sha256sum | cut -d' ' -f1)"
 stage="$WORK/sdk-packages/$identity-$prefix_identity"
 mkdir -p "$stage"
-cp "$HERE/sdk/PKGBUILD" "$HERE/scripts/check-sdk.py" \
-  "$HERE"/patches/ps5-payload-sdk/*.patch "$ROOT"/shims/sce_stubs/*.c "$stage/"
+cp "$HERE/sdk/PKGBUILD" "$HERE/scripts/check-sdk.py" "$stage/"
 cd "$stage"
 package="$(makepkg --packagelist)"
 if [ -z "$package" ] || [[ "$package" == *$'\n'* ]]; then

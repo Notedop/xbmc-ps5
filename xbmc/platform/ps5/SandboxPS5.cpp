@@ -198,8 +198,20 @@ ElevationResult KODI::PLATFORM::PS5::RequestSandboxOpen(const Config& config)
         break;
       case MethodOutcome::unsafe:
         Klogf("[kodi-ps5] elevation: %s ended with uncertain completion (%lld ms); "
-              "stopping without further requests\n",
+              "checking privileges without further requests\n",
               name, static_cast<long long>(elapsedMs));
+        for (int tick = 0; tick <= 12; ++tick)
+        {
+          if (tick > 0)
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+          if (IsSandboxOpen())
+          {
+            Klogf("[kodi-ps5] elevation: sandbox opened by %s after uncertain completion\n", name);
+            return ElevationResult::opened;
+          }
+        }
+        Klog("[kodi-ps5] elevation: privilege check still failing; "
+             "stopping without further requests\n");
         return ElevationResult::unsafe;
     }
 

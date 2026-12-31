@@ -18,8 +18,8 @@ enum class ElevationResult
   opened,
   // Every enabled method completed without opening the sandbox.
   failed,
-  // A fully submitted request ended with uncertain completion: no further
-  // request may be sent and startup must stop.
+  // A fully submitted request ended with uncertain completion and sandbox access
+  // remains unverified: no further request may be sent and startup must stop.
   unsafe,
 };
 

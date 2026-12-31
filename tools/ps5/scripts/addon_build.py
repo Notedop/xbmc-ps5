@@ -120,6 +120,11 @@ def _validate_catalogue(catalogue: dict[str, Any]) -> tuple[dict[str, dict[str, 
             raise AddonBuildError(f"target {name!r} requires non-empty url and ref")
         if any(character.isspace() or ord(character) < 32 for character in ref):
             raise AddonBuildError(f"target {name!r} has an invalid git ref")
+        if "pin" in target and (
+            not isinstance(target["pin"], str)
+            or not re.fullmatch(r"[0-9a-f]{40}", target["pin"])
+        ):
+            raise AddonBuildError(f"target {name!r} has an invalid source pin")
         _github_archive_url(url, "0" * 40)
         if not isinstance(members, list) or not members:
             raise AddonBuildError(f"target {name!r} requires a non-empty addons list")
@@ -614,7 +619,9 @@ def _resolve_sources(
     for name, target in sorted(targets.items()):
         url, ref = target["url"], target["ref"]
         pinned = entries.get(name)
-        if (
+        if "pin" in target:
+            commit = target["pin"]
+        elif (
             not refresh
             and isinstance(pinned, dict)
             and pinned.get("url") == url
@@ -625,7 +632,9 @@ def _resolve_sources(
             commit = pinned["sha"].lower()
         else:
             commit = _resolve_ref(url, ref)
-            entries[name] = {"url": url, "ref": ref, "sha": commit}
+        entry = {"url": url, "ref": ref, "sha": commit}
+        if pinned != entry:
+            entries[name] = entry
             changed = True
         resolved[name] = {"url": url, "ref": ref, "sha": commit}
     if changed:
@@ -649,6 +658,7 @@ def _locked_sources(
             or pinned.get("ref") != target["ref"]
             or not isinstance(pinned.get("sha"), str)
             or not _SHA.fullmatch(pinned["sha"])
+            or ("pin" in target and pinned["sha"] != target["pin"])
         ):
             raise AddonBuildError(
                 f"source pin for {name} is missing or stale; run the add-on builder first"

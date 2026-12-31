@@ -4,194 +4,229 @@
   "targets": {
     "peripheral.joystick": {
       "url": "https://github.com/xbmc/peripheral.joystick", "ref": "Piers",
+      "pin": "f355dad88af0f3605be4c90f421c3a916ffc0562",
       "addons": {"peripheral.joystick": {"bundled": true, "channel": "testing", "revision": 1}}
     },
     "inputstream.adaptive": {
       "url": "https://github.com/xbmc/inputstream.adaptive", "ref": "Piers",
+      "pin": "06b663d572dc494e5622e2610811c4a5d821e35f",
       "addons": {"inputstream.adaptive": {"bundled": true, "channel": "stable", "revision": 2,
         "accepted_sha256": "c47109c878319d1ff4050715f65e326b8310ce96aeeda0848170823a78e14e3b",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "inputstream.ffmpegdirect": {
       "url": "https://github.com/xbmc/inputstream.ffmpegdirect", "ref": "Piers",
+      "pin": "0a5d6d8516c1b6eb06d22964ede2c2ebd3be9665",
       "addons": {"inputstream.ffmpegdirect": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "inputstream.rtmp": {
       "url": "https://github.com/xbmc/inputstream.rtmp", "ref": "Piers",
+      "pin": "fc6d37f77a8a8f223973cb5ab99c3446e9861105",
       "addons": {"inputstream.rtmp": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "vfs.rar": {
       "url": "https://github.com/xbmc/vfs.rar", "ref": "Piers",
+      "pin": "939b18cb613c50d829eb12c85e99e22cb30a9601",
       "addons": {"vfs.rar": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "vfs.sftp": {
       "url": "https://github.com/xbmc/vfs.sftp", "ref": "Piers",
+      "pin": "04a021e3cf18388d7b34225231897d048c0d5006",
       "addons": {"vfs.sftp": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "vfs.libarchive": {
       "url": "https://github.com/xbmc/vfs.libarchive", "ref": "Piers",
+      "pin": "13e956d734aa4d4c8b9c0f51f24bd9d335453458",
       "addons": {"vfs.libarchive": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "vfs.pdf": {
       "url": "https://github.com/xbmc/vfs.pdf", "ref": "Piers",
+      "pin": "07b1be50329a4ab1097265fe168984f8c24f98cc",
       "addons": {"vfs.pdf": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "pvr.hts": {
       "url": "https://github.com/kodi-pvr/pvr.hts", "ref": "Piers",
+      "pin": "cdf97d3e7bdcdb701b364fa6450dbc409bd91755",
       "addons": {"pvr.hts": {"bundled": false, "channel": "stable", "revision": 3,
         "accepted_sha256": "4edbd2d12da9f2a5d2c04ec77dcdf093dc7da0123ff7af35538f514a6344034d",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "pvr.nextpvr": {
       "url": "https://github.com/kodi-pvr/pvr.nextpvr", "ref": "Piers",
+      "pin": "af4d33e6d35835028dc5b8d9bf6216871abace1f",
       "addons": {"pvr.nextpvr": {"bundled": false, "channel": "testing", "revision": 1}}
     },
     "audiodecoder.2sf": {
       "url": "https://github.com/xbmc/audiodecoder.2sf", "ref": "Piers",
+      "pin": "2279d41db26bf0a7b63f5b3fab738df5221706fd",
       "addons": {"audiodecoder.2sf": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "b62785b5b6a45d2c0736c4dd8cbd4e14005b2273553c830cfb678210d8d7b1a7",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.asap": {
       "url": "https://github.com/xbmc/audiodecoder.asap", "ref": "Piers",
+      "pin": "9c5e86761f1b30b80c7398a844eb01415664df93",
       "addons": {"audiodecoder.asap": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "aeadfbeb93cb57f7be46e96b19d1537c208cc0c0c29b01e65ba2af5a0fab1f45",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.gme": {
       "url": "https://github.com/xbmc/audiodecoder.gme", "ref": "Piers",
+      "pin": "24733dc34023d7a871b3dc226a34cdae08c3a031",
       "addons": {"audiodecoder.gme": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "e842cf79d1f856d4853a404fb016d6df78e48d1322be6eb591333e750b6d483e",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.gsf": {
       "url": "https://github.com/xbmc/audiodecoder.gsf", "ref": "Piers",
+      "pin": "d39062a06976ccd29ff37544b8300a5424af1e88",
       "addons": {"audiodecoder.gsf": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "63f8015d0e338aab8cd71f49cf6b92edd396d5279062b0910bad99a8704f8319",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.hvl": {
       "url": "https://github.com/xbmc/audiodecoder.hvl", "ref": "Piers",
+      "pin": "d30e67d6741e9874dc425751d2acb83c67dea682",
       "addons": {"audiodecoder.hvl": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "6efeca09149f6d6705014d0c4709c895f14f295eb7928d330e51a9c25f5bda91",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.ncsf": {
       "url": "https://github.com/xbmc/audiodecoder.ncsf", "ref": "Piers",
+      "pin": "be56d0220b2586e016fd357e120427baec31144d",
       "addons": {"audiodecoder.ncsf": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "f91199909389c8bcd6975b91888e31656d62bd376369c8b91e5af5a06ddd5ec2",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.nosefart": {
       "url": "https://github.com/xbmc/audiodecoder.nosefart", "ref": "Piers",
+      "pin": "83b5651b865cd3b2e846acd1a82c2aeb85f3883f",
       "addons": {"audiodecoder.nosefart": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "c34719612b877e5a2b6874e786cb8dcf1388ce6fda9067975aed1a634a2bbab2",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.openmpt": {
       "url": "https://github.com/xbmc/audiodecoder.openmpt", "ref": "Piers",
+      "pin": "ce1ccf8b3784343bddcec1dddab0dd0317b4d669",
       "addons": {"audiodecoder.openmpt": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "76d77f78541bb352f14b50a8c42b0fa7c0772e7557c6aa196791485c03073024",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.organya": {
       "url": "https://github.com/xbmc/audiodecoder.organya", "ref": "Piers",
+      "pin": "8500a4615bb6b232fefe3df10e72d48571210b9c",
       "addons": {"audiodecoder.organya": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "ca431139a1eb2aa5d71bb5fed2f05292b60b31f6bfc2c4d3b3af75767213dec4",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.qsf": {
       "url": "https://github.com/xbmc/audiodecoder.qsf", "ref": "Piers",
+      "pin": "d5184280620037e3ded3c9291f0661af16f523db",
       "addons": {"audiodecoder.qsf": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "8637899cac021b54ed099cfe542a107f5ede4f978de42e7f3b6f9c397f0ee784",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.sidplay": {
       "url": "https://github.com/xbmc/audiodecoder.sidplay", "ref": "Piers",
+      "pin": "97c9cf94d2aaaa13e6b8dee677c8fb6363a6684a",
       "addons": {"audiodecoder.sidplay": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "23726a799fba870f973c9ab4dee50f5454148d58b74072462745ccb40c06a120",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.snesapu": {
       "url": "https://github.com/xbmc/audiodecoder.snesapu", "ref": "Piers",
+      "pin": "c83d48abbede496deae3eb0b733a61fac22202cf",
       "addons": {"audiodecoder.snesapu": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "829c14b6949bc98db0e7ed2e56455f4fd6e0b6145ae3db74417ba0922344ef8d",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.ssf": {
       "url": "https://github.com/xbmc/audiodecoder.ssf", "ref": "Piers",
+      "pin": "1db017ff273ad15677487dc1f0ea000f4a376765",
       "addons": {"audiodecoder.ssf": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "ec8cc07fe8ed913afa81e07313b8df19badb590982445c8a604c88a2ce4fb4cd",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.stsound": {
       "url": "https://github.com/xbmc/audiodecoder.stsound", "ref": "Piers",
+      "pin": "e7009cd9df4d5cad148cff35a73392e0c7d61b79",
       "addons": {"audiodecoder.stsound": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "1dd5074081f05ee547e5e7821d345743a49ccbd41bca6def9e454d3ac42cc68d",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.usf": {
       "url": "https://github.com/xbmc/audiodecoder.usf", "ref": "Piers",
+      "pin": "9c730bd750f7c8095018914e09564ce6f56d6c1f",
       "addons": {"audiodecoder.usf": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "1e7e4aa1c09ed511a39016b8f44aa2ee83991694556d22299879420271daed5d",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "audiodecoder.wsr": {
       "url": "https://github.com/xbmc/audiodecoder.wsr", "ref": "Piers",
+      "pin": "c64fe78220cbe7b0667c927eb63ea4ee96264e5e",
       "addons": {"audiodecoder.wsr": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "300011257db6eebee3a4927a5ad005be464d0a99206e0f7328a4f3d83e22f455",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.asteroids": {
       "url": "https://github.com/xbmc/screensaver.asteroids", "ref": "Piers",
+      "pin": "33cae18f53aed02bac44ed09cb9c8c426466ac72",
       "addons": {"screensaver.asteroids": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "b2313f207dcead26e567d4f136f120c242cf6433eb5a9c364a6623e1d6de2880",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.asterwave": {
       "url": "https://github.com/xbmc/screensaver.asterwave", "ref": "Piers",
+      "pin": "82a3d49c9ff66e4895bfc99cec384e51bb2c582b",
       "addons": {"screensaver.asterwave": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "0fb5e0c02e1b5f3f7dd29f962c3bf7f31039e4ce8329bc73725b05ee51fbfb82",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.biogenesis": {
       "url": "https://github.com/xbmc/screensaver.biogenesis", "ref": "Piers",
+      "pin": "3d54c90e3371d036601aa8489f79257199578e8a",
       "addons": {"screensaver.biogenesis": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "f4e24d047b4b755b4c0de06b6431b857ae5ce8fe1fa1833dde0be44440b137ce",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.greynetic": {
       "url": "https://github.com/xbmc/screensaver.greynetic", "ref": "Piers",
+      "pin": "ee4e1723e14ad0fd78ff9c4c2d16381e529944f1",
       "addons": {"screensaver.greynetic": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "906ddaa7873a1db81ee83acf599e091126947fd2001236c79fd6d8c6c8623a9d",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.matrixtrails": {
       "url": "https://github.com/xbmc/screensaver.matrixtrails", "ref": "Piers",
+      "pin": "de3d7b08ee3abf773bed5cfe21e30dea6301d0f1",
       "addons": {"screensaver.matrixtrails": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "8f369e4ebe9666c551fa45ac0001ea0a9283342ff2bdc4d2ed04e6a464a1ba9e",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.pyro": {
       "url": "https://github.com/xbmc/screensaver.pyro", "ref": "Piers",
+      "pin": "8a5f78c0d2ded5437f3acc943bf4590db07207e7",
       "addons": {"screensaver.pyro": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "9f69656c95596285b348f4dcc9924f50bc97d802d69e3879102ff124812c3514",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.shadertoy": {
       "url": "https://github.com/xbmc/screensaver.shadertoy", "ref": "Piers",
+      "pin": "bfa3dd687509ca62aa405be495813227dbc96d06",
       "addons": {"screensaver.shadertoy": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "cede2070d93ac913b2c44fcde3eb65f0f56310b4dc39fe9ddc8b7eb9da6aab5f",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensaver.stars": {
       "url": "https://github.com/xbmc/screensaver.stars", "ref": "Piers",
+      "pin": "827ca76456333f30281dc179fc2bb4441fb3d578",
       "addons": {"screensaver.stars": {"bundled": false, "channel": "stable", "revision": 2,
         "accepted_sha256": "c7bc8a4e9dfa5c718213ac8eb2dec571573a0e8c8cae24b3d92c6930b9840449",
         "acceptance": "User-approved unchanged-package promotion from release 22.000.000 (2026-11-06)."}}
     },
     "screensavers.rsxs": {
       "url": "https://github.com/xbmc/screensavers.rsxs", "ref": "Piers",
+      "pin": "5a846459b0ca60cbbe2e7bb83b6a46d9a8b2d1bb",
       "addons": {
         "screensaver.rsxs.drempels": {"bundled": false, "channel": "stable", "revision": 2,
           "accepted_sha256": "81c2f3f8a0ad09d0093e9701c64863fc77392465e016e7caf86c372db5592942",

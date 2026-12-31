@@ -252,6 +252,11 @@ The add-on step builds the required bundled `peripheral.joystick` and
 its incremental/resume checks. It does not package or publish repository feeds.
 Build-local definitions use the locked catalogue sources; no separate global
 binary-add-on repository bootstrap is needed.
+Each target's `pin` in `tools/ps5/addon-catalogue.json` selects the exact upstream
+commit for both local and CI builds; `ref` records the upstream branch to follow.
+Existing local source locks are synchronized to these pins, including with
+`--refresh-sources`. To update an add-on, change its committed pin, check its PS5
+patches, and rebuild it before committing the update.
 Use that CLI for other catalogue selections. No step cleans dependency or add-on
 caches by default.
 

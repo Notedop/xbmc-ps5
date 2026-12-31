@@ -34,7 +34,7 @@ def main():
     build_parser.add_argument("--only", action="append", default=[], metavar="TARGET")
     build_parser.add_argument("--jobs", type=int, default=min(os.cpu_count() or 1, 4))
     build_parser.add_argument("--refresh-sources", action="store_true",
-                              help="explicitly resolve upstream refs again and update source locks")
+                              help="refresh source locks without overriding committed catalogue pins")
     build_parser.add_argument("--package", action="store_true",
                               help="also verify and package the complete catalogue after building")
     package_parser = commands.add_parser("package", help="verify the title and create repository ZIPs")

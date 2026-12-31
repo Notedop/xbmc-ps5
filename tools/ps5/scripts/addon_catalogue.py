@@ -34,6 +34,9 @@ def load_catalogue(path=DEFAULT_CATALOGUE):
         if not isinstance(ref, str) or not ref or ref.startswith("-") or any(
                 c.isspace() for c in ref):
             raise ValueError(f"invalid source ref for {target}")
+        if not isinstance(source.get("pin"), str) or not re.fullmatch(
+                r"[0-9a-f]{40}", source["pin"]):
+            raise ValueError(f"missing or invalid source pin for {target}")
         policies = source.get("addons")
         if not isinstance(policies, dict) or not policies:
             raise ValueError(f"missing output IDs for {target}")

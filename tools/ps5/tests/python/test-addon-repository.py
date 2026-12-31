@@ -72,6 +72,20 @@ class RepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid policy"):
             load_catalogue(path)
 
+    def test_catalogue_rejects_missing_or_invalid_source_pins(self):
+        for pin in (None, "", "Piers", "a" * 39, 42):
+            with self.subTest(pin=pin):
+                raw = json.loads(DEFAULT_CATALOGUE.read_text())
+                target = raw["targets"]["peripheral.joystick"]
+                if pin is None:
+                    target.pop("pin")
+                else:
+                    target["pin"] = pin
+                path = self.base / "catalogue.json"
+                path.write_text(json.dumps(raw))
+                with self.assertRaisesRegex(ValueError, "source pin"):
+                    load_catalogue(path)
+
     def test_manifest_policy_shared_with_title(self):
         root = ET.fromstring('<addon id="inputstream.adaptive" version="22.3.23">'
                              '<requires><import addon="kodi.binary.instance.inputstream" '

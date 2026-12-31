@@ -36,6 +36,11 @@ def elf_fixture(*, needed: bool = False) -> bytes:
 
 class IncrementalBuildTests(unittest.TestCase):
     def setUp(self) -> None:
+        environment = mock.patch.dict(os.environ)
+        environment.start()
+        self.addCleanup(environment.stop)
+        os.environ.pop("PS5_NATIVE_RUNTIME_SDK", None)
+        os.environ.pop("PS5_NATIVE_DEPENDS_MAP", None)
         self.temporary = tempfile.TemporaryDirectory()
         self.base = Path(self.temporary.name)
         self.root = self.base / "kodi"
@@ -532,6 +537,33 @@ class IncrementalBuildTests(unittest.TestCase):
         self.assertEqual(record["targets"]["addon.bundle"]["source_revision"], second_sha)
         self.assertTrue(result[0].is_dir())
 
+    def test_committed_pin_overrides_old_local_lock_and_refresh(self) -> None:
+        self.build()
+        pin = "b" * 40
+        self.catalogue["targets"]["addon.bundle"]["pin"] = pin
+        self.resolve_mock.reset_mock()
+        self.resolve_mock.side_effect = AssertionError("must not resolve a moving ref")
+        for refresh in (False, True):
+            with self.subTest(refresh=refresh):
+                self.build(refresh=refresh)
+                sources = addon_build._locked_sources(
+                    self.workspace, self.catalogue["targets"])
+                self.assertEqual(sources["addon.bundle"]["sha"], pin)
+        self.resolve_mock.assert_not_called()
+        self.assertEqual(self.run_mock.call_count, 4)
+
+    def test_fresh_workspace_uses_committed_pin_without_resolving_ref(self) -> None:
+        self.catalogue["targets"]["addon.bundle"]["pin"] = self.sha
+        self.build()
+        self.resolve_mock.assert_not_called()
+        self.assertEqual(self.fetch_mock.call_args.args[-1], self.sha)
+
+    def test_packaging_rejects_local_lock_that_disagrees_with_committed_pin(self) -> None:
+        self.build()
+        self.catalogue["targets"]["addon.bundle"]["pin"] = "b" * 40
+        with self.assertRaisesRegex(addon_build.AddonBuildError, "source pin.*stale"):
+            addon_build._locked_sources(self.workspace, self.catalogue["targets"])
+
     def test_changes_to_relevant_inputs_rebuild(self) -> None:
         self._assert_change_rebuilds("tools/ps5/patches/addons/addon.bundle/0001.patch")
 
@@ -987,17 +1019,15 @@ class PeripheralJoystickConfigureTests(unittest.TestCase):
         if not all(shutil.which(tool) for tool in ("cmake", "cc", "c++", "patch")):
             self.skipTest("CMake, host C/C++ compilers and patch required")
         cached = None
+        catalogue = json.loads((root / "tools/ps5/addon-catalogue.json").read_text())
+        pin = catalogue["targets"]["peripheral.joystick"]["pin"]
         for relative in ("build/ps5-addon-repository/work",
                          "build/ps5-provider-repository/work"):
             work = root / relative
-            lock = work / "source-lock.json"
-            if lock.is_file():
-                entry = json.loads(lock.read_text())["targets"].get("peripheral.joystick")
-                if entry:
-                    candidate = work / "sources/peripheral.joystick" / entry["sha"]
-                    if candidate.is_dir():
-                        cached = candidate
-                        break
+            candidate = work / "sources/peripheral.joystick" / pin
+            if candidate.is_dir():
+                cached = candidate
+                break
         if cached is None:
             self.skipTest("locked peripheral.joystick source cache required")
         with tempfile.TemporaryDirectory(prefix="test-joystick-provider-",

@@ -10,7 +10,7 @@ Upstream: PS5-only.
 
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -12,6 +12,13 @@
+@@ -14,6 +14,13 @@
  
  include_directories(${PROJECT_SOURCE_DIR}/src
                      ${KODI_INCLUDE_DIR}/..) # Hack way with "/..", need bigger Kodi cmake rework to match right include ways (becomes done in future)
@@ -22,9 +22,9 @@ Upstream: PS5-only.
 +endif()
 +
  
- set(JOYSTICK_SOURCES src/addon.cpp
-                      src/api/IJoystickInterface.cpp
-@@ -277,7 +284,7 @@
+ # Kodi 22 has no battery call in its peripheral API
+ set(CMAKE_REQUIRED_INCLUDES ${KODI_INCLUDE_DIR} ${KODI_INCLUDE_DIR}/..)
+@@ -293,7 +300,7 @@
    endif()
  elseif(CORE_SYSTEM_NAME STREQUAL osx)
    set(OSX_SELECT "${OSX_SELECT_LINE}")

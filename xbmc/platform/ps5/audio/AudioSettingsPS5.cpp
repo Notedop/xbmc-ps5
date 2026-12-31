@@ -10,6 +10,7 @@
 #include "ServiceBroker.h"
 #include "cores/AudioEngine/Interfaces/AE.h"
 #include "cores/FFmpeg.h"
+#include "dialogs/GUIDialogKaiToast.h"
 #include "dialogs/GUIDialogYesNo.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "resources/LocalizeStrings.h"
@@ -21,8 +22,10 @@
 #include "utils/log.h"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace KODI::PLATFORM::PS5
 {
@@ -38,6 +41,7 @@ constexpr const char* STATUS = "audiooutput.ps5status";
 constexpr const char* POLICY_VERSION = "audiooutput.ps5policyversion";
 constexpr const char* MASTER = "audiooutput.passthrough";
 constexpr const char* AUTO_CONFIGURE = "audiooutput.ps5autoconfigure";
+constexpr const char* STARTUP_CHECK = "audiooutput.ps5checkstartup";
 constexpr const char* TRANSCODE = "audiooutput.ps5transcode";
 constexpr const char* CHANNELS = "audiooutput.channels";
 constexpr const char* RATE = "audiooutput.samplerate";
@@ -73,6 +77,51 @@ int CapabilityLabel(AudioCapability capability)
   CLog::Log(LOGERROR, "PS5 audio settings: invalid capability in status snapshot");
   return 41025;
 }
+
+struct AudioConfigurationProposal
+{
+  PcmAudioFormatPS5 pcm;
+  bool passthrough;
+  bool transcode;
+  std::vector<std::pair<std::string, std::string>> settings;
+};
+
+std::optional<AudioConfigurationProposal> GetAutoConfiguration(
+    const AudioCapabilitySnapshot& snapshot, int config)
+{
+  AEAudioFormat request;
+  request.m_sampleRate = 48000;
+  request.m_dataFormat = AE_FMT_FLOAT;
+  request.m_channelLayout = AE_CH_LAYOUT_7_1;
+  const auto pcm = SelectPcmAudioFormatPS5(snapshot.detected, request);
+  if (!pcm)
+  {
+    CLog::Log(LOGERROR, "PS5 audio settings: capabilities have no executable PCM proposal");
+    return std::nullopt;
+  }
+  bool passthrough = false;
+  bool dolbyEncoder = false;
+  for (std::size_t index = 0; index < AUDIO_CODEC_COUNT; ++index)
+  {
+    const bool allowed = EvaluateAudioPolicy(AudioCodecPolicy::AUTO,
+        snapshot.detected.codecs[index], snapshot.native[index],
+        config != AE_CONFIG_FIXED, true).enabled;
+    passthrough |= allowed;
+    if (allowed && (index == static_cast<std::size_t>(AudioCodec::AC3) ||
+                    index == static_cast<std::size_t>(AudioCodec::EAC3)))
+      dolbyEncoder |= avcodec_find_encoder(index == static_cast<std::size_t>(AudioCodec::AC3)
+                                              ? AV_CODEC_ID_AC3 : AV_CODEC_ID_EAC3) != nullptr;
+  }
+  const int layout = pcm->transport.outputChannels == 8 ? AE_CH_LAYOUT_7_1 :
+                     pcm->transport.outputChannels == 6 ? AE_CH_LAYOUT_5_1 : AE_CH_LAYOUT_2_0;
+  std::vector<std::pair<std::string, std::string>> proposal{
+      {"audiooutput.audiodevice", "PS5:main"}, {"audiooutput.passthroughdevice", "PS5:main"},
+      {CHANNELS, std::to_string(layout)}, {RATE, std::to_string(pcm->transport.sampleRate)},
+      {MASTER, passthrough ? "true" : "false"}, {TRANSCODE, dolbyEncoder ? "true" : "false"}};
+  for (const char* id : POLICY_SETTINGS)
+    proposal.emplace_back(id, "0");
+  return AudioConfigurationProposal{*pcm, passthrough, dolbyEncoder, std::move(proposal)};
+}
 } // namespace
 
 CAudioSettingsPS5::CAudioSettingsPS5(CAudioCapabilityServicePS5& service,
@@ -105,7 +154,14 @@ bool CAudioSettingsPS5::Initialize()
     CLog::Log(LOGERROR, "PS5 audio settings: missing boolean passthrough master setting");
     return false;
   }
-  SettingsContainer callbacks{REFRESH, STATUS, MASTER, TRANSCODE, AUTO_CONFIGURE, CHANNELS, RATE, CONFIG};
+  const auto startupCheck = m_settings->GetSetting(STARTUP_CHECK);
+  if (!startupCheck || startupCheck->GetType() != SettingType::Boolean)
+  {
+    CLog::Log(LOGERROR, "PS5 audio settings: missing boolean startup check setting");
+    return false;
+  }
+  SettingsContainer callbacks{REFRESH, STATUS, MASTER, TRANSCODE, AUTO_CONFIGURE,
+                               CHANNELS, RATE, CONFIG, STARTUP_CHECK};
   for (const char* id : POLICY_SETTINGS)
   {
     const auto setting = m_settings->GetSetting(id);
@@ -239,7 +295,8 @@ void CAudioSettingsPS5::OnSettingChanged(const std::shared_ptr<const CSetting>& 
     WarnPcmConfiguration();
     return;
   }
-  if (setting->GetId() == MASTER || setting->GetId() == TRANSCODE)
+  if (setting->GetId() == MASTER || setting->GetId() == TRANSCODE ||
+      setting->GetId() == STARTUP_CHECK)
   {
     if (setting->GetType() != SettingType::Boolean)
     {
@@ -339,41 +396,13 @@ void CAudioSettingsPS5::AutoConfigure()
     KODI::MESSAGING::HELPERS::ShowOKDialogText(CVariant{41000}, CVariant{41015});
     return;
   }
-  AEAudioFormat request;
-  request.m_sampleRate = 48000;
-  request.m_dataFormat = AE_FMT_FLOAT;
-  request.m_channelLayout = AE_CH_LAYOUT_7_1;
-  const auto pcm = SelectPcmAudioFormatPS5(snapshot.detected, request);
-  if (!pcm)
+  const auto configuration = GetAutoConfiguration(snapshot, m_settings->GetInt(CONFIG));
+  if (!configuration)
   {
-    CLog::Log(LOGERROR, "PS5 audio settings: valid capabilities have no executable PCM proposal");
     KODI::MESSAGING::HELPERS::ShowOKDialogText(CVariant{41000}, CVariant{41032});
     return;
   }
-  bool passthrough = false;
-  bool dolbyEncoder = false;
-  for (std::size_t index = 0; index < AUDIO_CODEC_COUNT; ++index)
-  {
-    const bool allowed = EvaluateAudioPolicy(AudioCodecPolicy::AUTO,
-        snapshot.detected.codecs[index], snapshot.native[index],
-        m_settings->GetInt(CONFIG) != AE_CONFIG_FIXED, true).enabled;
-    passthrough |= allowed;
-    if (allowed && (index == static_cast<std::size_t>(AudioCodec::AC3) ||
-                    index == static_cast<std::size_t>(AudioCodec::EAC3)))
-      dolbyEncoder |= avcodec_find_encoder(index == static_cast<std::size_t>(AudioCodec::AC3)
-                                              ? AV_CODEC_ID_AC3 : AV_CODEC_ID_EAC3) != nullptr;
-  }
-  const int layout = pcm->transport.outputChannels == 8 ? AE_CH_LAYOUT_7_1 :
-                     pcm->transport.outputChannels == 6 ? AE_CH_LAYOUT_5_1 : AE_CH_LAYOUT_2_0;
-  // Enable the option when available; AE still prefers configured multichannel PCM.
-  const bool transcode = dolbyEncoder;
-  const std::string audioDevice = "PS5:main";
-  std::vector<std::pair<std::string, std::string>> proposal{
-      {"audiooutput.audiodevice", audioDevice}, {"audiooutput.passthroughdevice", audioDevice},
-      {CHANNELS, std::to_string(layout)}, {RATE, std::to_string(pcm->transport.sampleRate)},
-      {MASTER, passthrough ? "true" : "false"}, {TRANSCODE, transcode ? "true" : "false"}};
-  for (const char* id : POLICY_SETTINGS)
-    proposal.emplace_back(id, "0");
+  const auto& proposal = configuration->settings;
   for (const auto& [id, value] : proposal)
   {
     const auto setting = m_settings->GetSetting(id);
@@ -387,9 +416,11 @@ void CAudioSettingsPS5::AutoConfigure()
   const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
   const auto preview = StringUtils::Format(strings.Get(41033),
       snapshot.detected.valid ? strings.Get(41014) : strings.Get(41034),
-      pcm->transport.outputChannels, pcm->transport.sampleRate, pcm->audioBits,
-      strings.Get(passthrough ? 41023 : 41024), strings.Get(transcode ? 41023 : 41024),
-      transcode && !m_settings->GetBool(TRANSCODE) ? "[CR][CR]" + strings.Get(41038) : "");
+      configuration->pcm.transport.outputChannels, configuration->pcm.transport.sampleRate,
+      configuration->pcm.audioBits, strings.Get(configuration->passthrough ? 41023 : 41024),
+      strings.Get(configuration->transcode ? 41023 : 41024),
+      configuration->transcode && !m_settings->GetBool(TRANSCODE)
+          ? "[CR][CR]" + strings.Get(41038) : "");
   if (!CGUIDialogYesNo::ShowAndGetInput(CVariant{41026}, CVariant{preview}))
     return;
   const auto current = m_service.Snapshot().capabilities;
@@ -424,6 +455,56 @@ void CAudioSettingsPS5::AutoConfigure()
     return;
   }
   KODI::MESSAGING::HELPERS::ShowOKDialogText(CVariant{41000}, CVariant{41037});
+}
+
+void CAudioSettingsPS5::CheckStartupConfiguration()
+{
+  if (m_startupChecked)
+    return;
+  const auto snapshot = m_service.Snapshot().capabilities;
+  if (snapshot.refreshing)
+    return;
+  m_startupChecked = true;
+  if (!m_settings->GetBool(STARTUP_CHECK))
+    return;
+
+  int message = 41042;
+  if (snapshot.detected.valid)
+  {
+    const auto configuration = GetAutoConfiguration(snapshot, m_settings->GetInt(CONFIG));
+    if (configuration)
+    {
+      bool valid = true;
+      bool mismatch = false;
+      for (const auto& [id, value] : configuration->settings)
+      {
+        const auto setting = m_settings->GetSetting(id);
+        if (!setting || !setting->CheckValidity(value))
+        {
+          CLog::Log(LOGERROR, "PS5 audio settings: invalid startup recommendation {}={}", id, value);
+          valid = false;
+          break;
+        }
+        auto configured = setting->ToString();
+        if (id == "audiooutput.audiodevice" || id == "audiooutput.passthroughdevice")
+          configured = configured.substr(0, configured.find('|'));
+        mismatch |= configured != value;
+      }
+      if (valid && !mismatch)
+      {
+        CLog::Log(LOGDEBUG, "PS5 audio startup check: settings match Auto-configure");
+        return;
+      }
+      if (valid)
+        message = 41041;
+    }
+  }
+  CLog::Log(LOGWARNING, "PS5 audio startup check: {}; settings unchanged",
+            message == 41041 ? "settings differ from Auto-configure"
+                             : "HDMI capabilities could not be validated");
+  const auto& strings = CServiceBroker::GetResourcesComponent().GetLocalizeStrings();
+  CGUIDialogKaiToast::QueueNotification(CGUIDialogKaiToast::Warning, strings.Get(41000),
+                                       strings.Get(message), 8000);
 }
 
 void CAudioSettingsPS5::ShowStatus() const

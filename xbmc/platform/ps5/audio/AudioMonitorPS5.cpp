@@ -47,7 +47,7 @@ int32_t InitializeAudioOutPS5()
 
 AudioMonitorQueryResult QueryAudioMonitorPS5()
 {
-  CLog::Log(LOGINFO, "PS5 audio monitor: starting read-only Kodi-context probe; "
+  CLog::Log(LOGDEBUG, "PS5 audio monitor: starting read-only Kodi-context probe; "
                     "no audio ports or output-mode changes");
   auto volatile query = &sceAudioOutSysGetHdmiMonitorInfo;
   if (!query)
@@ -66,10 +66,10 @@ AudioMonitorQueryResult QueryAudioMonitorPS5()
   MonitorBuffer buffer;
   buffer.before.fill(GUARD_BYTE);
   buffer.after.fill(GUARD_BYTE);
-  CLog::Log(LOGINFO, "PS5 audio monitor: BEGIN SysGetHdmiMonitorInfo, selector 1, size {:#x}",
+  CLog::Log(LOGDEBUG, "PS5 audio monitor: BEGIN SysGetHdmiMonitorInfo, selector 1, size {:#x}",
             MONITOR_SIZE);
   const int32_t result = query(1, buffer.data.data(), MONITOR_SIZE);
-  CLog::Log(result == 0 ? LOGINFO : LOGERROR, "PS5 audio monitor: END query ({:#x})",
+  CLog::Log(result == 0 ? LOGDEBUG : LOGERROR, "PS5 audio monitor: END query ({:#x})",
             static_cast<uint32_t>(result));
   const auto intact = [](uint8_t value) { return value == GUARD_BYTE; };
   if (!std::ranges::all_of(buffer.before, intact) || !std::ranges::all_of(buffer.after, intact))
@@ -89,7 +89,7 @@ AudioMonitorQueryResult QueryAudioMonitorPS5()
               count);
     return {AudioMonitorProbeResult::INVALID_DATA, {}, "Native monitor descriptor count is invalid"};
   }
-  CLog::Log(LOGINFO, "PS5 audio monitor: guards intact; {} opaque audio records; "
+  CLog::Log(LOGDEBUG, "PS5 audio monitor: guards intact; {} opaque audio records; "
                     "monitor identity is omitted",
             count);
   AudioMonitorQueryResult monitor;
@@ -101,13 +101,13 @@ AudioMonitorQueryResult QueryAudioMonitorPS5()
     std::array<uint8_t, 8> record;
     std::copy_n(buffer.data.begin() + offset, record.size(), record.begin());
     monitor.records.push_back(record);
-    CLog::Log(LOGINFO, "PS5 audio monitor: record {}: "
+    CLog::Log(LOGDEBUG, "PS5 audio monitor: record {}: "
                       "{:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x}",
               index, buffer.data[offset], buffer.data[offset + 1], buffer.data[offset + 2],
               buffer.data[offset + 3], buffer.data[offset + 4], buffer.data[offset + 5],
               buffer.data[offset + 6], buffer.data[offset + 7]);
   }
-  CLog::Log(LOGINFO, "PS5 audio monitor: DONE; title-context query succeeded; "
+  CLog::Log(LOGDEBUG, "PS5 audio monitor: DONE; title-context query succeeded; "
                     "receiver codec support and bitstream delivery remain unverified");
   return monitor;
 }

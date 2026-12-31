@@ -114,7 +114,7 @@ private:
       peak << m_peak[channel];
       invalid << m_nonfinite[channel];
     }
-    CLog::Log(LOGINFO,
+    CLog::Log(LOGDEBUG,
               "PS5 PCM diagnostic: stage={} context={} rate={} start_frame={} frames={} "
               "layout={} rms=[{}] peak=[{}] nonfinite=[{}]",
               m_stage, m_context, m_rate, m_totalFrames, m_frames, m_layout, rms.str(), peak.str(),

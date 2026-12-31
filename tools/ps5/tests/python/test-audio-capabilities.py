@@ -403,18 +403,44 @@ void AvSettingEdidCapabilities()
   Checksum(std::span(envelope).subspan(1, 128));
   std::copy(good.begin() + 128, good.end(), envelope.begin() + 385);
   assert(ParseAvSettingEdidAudioCapabilities(envelope).valid);
+  envelope[1] = 1;
+  Checksum(std::span(envelope).subspan(1, 128));
+  assert(ParseAvSettingEdidAudioCapabilities(envelope).valid);
+  envelope[1] = 0;
   envelope[127] = 4;
   Checksum(std::span(envelope).subspan(1, 128));
   Unknown(ParseAvSettingEdidAudioCapabilities(envelope));
   envelope[127] = 1;
   Checksum(std::span(envelope).subspan(1, 128));
   envelope[0] = 2;
-  for (std::size_t offset = 1; offset <= good.size(); ++offset)
+  const auto expected = ParseEdidAudioCapabilities(good);
+  for (unsigned int marker = 0; marker <= 255; ++marker)
   {
-    auto corrupted = envelope;
-    corrupted[offset] ^= 1;
-    Unknown(ParseAvSettingEdidAudioCapabilities(corrupted));
+    envelope[1] = static_cast<uint8_t>(marker);
+    Checksum(std::span(envelope).subspan(1, 128));
+    const auto unchanged = envelope;
+    const auto parsed = ParseAvSettingEdidAudioCapabilities(envelope);
+    assert(envelope == unchanged);
+    if (marker <= 1)
+    {
+      assert(parsed.valid && parsed.codecs == expected.codecs);
+      assert(parsed.descriptors == expected.descriptors);
+      if (marker == 1)
+        Unknown(ParseEdidAudioCapabilities(std::span(envelope).subspan(1, good.size())));
+      for (std::size_t offset = 1; offset <= good.size(); ++offset)
+      {
+        auto corrupted = envelope;
+        corrupted[offset] ^= 1;
+        Unknown(ParseAvSettingEdidAudioCapabilities(corrupted));
+      }
+    }
+    else
+      Unknown(parsed);
   }
+  std::copy(good.begin(), good.end(), envelope.begin() + 1);
+  envelope[1] = 1;
+  Unknown(ParseAvSettingEdidAudioCapabilities(envelope));
+  envelope[1] = 0;
   std::fill(envelope.begin() + 257, envelope.end(), 0xa5);
   assert(ParseAvSettingEdidAudioCapabilities(envelope).valid);
   std::array<uint8_t, 384> nativeMonitor{};

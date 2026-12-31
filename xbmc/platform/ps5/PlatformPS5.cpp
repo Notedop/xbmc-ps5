@@ -79,33 +79,37 @@ bool CPlatformPS5::InitStageThree()
             CLog::Log(LOGDEBUG, "PS5 audio capabilities: queuing AudioEngine reconfiguration");
             audioEngine->DeviceChange();
           }
-        });
+        },
+        [this] { m_audioSettings->CheckStartupConfiguration(); });
     auto settings = std::make_unique<KODI::PLATFORM::PS5::CAudioSettingsPS5>(
         *service, settingsComponent->GetSettings());
     if (!settings->Initialize())
       return false;
+    m_audioSettings = std::move(settings);
     {
       std::lock_guard lock(m_audioMutex);
       m_audioCapabilities = std::move(service);
       if (!m_audioCapabilities->Start())
       {
+        m_audioSettings.reset();
         m_audioCapabilities.reset();
         return false;
       }
     }
-    m_audioSettings = std::move(settings);
   }
   return true;
 }
 
 void CPlatformPS5::DeinitStageThree()
 {
-  m_audioSettings.reset();
   std::unique_ptr<KODI::PLATFORM::PS5::CAudioCapabilityServicePS5> service;
   {
     std::lock_guard lock(m_audioMutex);
     service = std::move(m_audioCapabilities);
   }
+  if (service)
+    service->Stop();
+  m_audioSettings.reset();
   service.reset();
   CPlatformPosix::DeinitStageThree();
 }

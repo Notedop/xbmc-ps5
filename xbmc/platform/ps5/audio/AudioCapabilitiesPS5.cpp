@@ -201,7 +201,22 @@ HdmiAudioCapabilities ParseAvSettingEdidAudioCapabilities(std::span<const uint8_
     return Unknown("AvSetting returned no EDID blocks");
   if (blockCount > maximumBlocks)
     return Unknown("Invalid AvSetting EDID block count");
-  return ParseEdidAudioCapabilities(data.subspan(1, blockCount * blockSize));
+  const auto edid = data.subspan(1, blockCount * blockSize);
+  if (edid[0] != 0x01)
+    return ParseEdidAudioCapabilities(edid);
+
+  // Firmware 9.40 includes its HDCP 2.2 marker in the native block's checksum.
+  unsigned int checksum = 0;
+  for (const uint8_t byte : edid.first(blockSize))
+    checksum += byte;
+  if ((checksum & 0xff) != 0)
+    return Unknown("Native AvSetting EDID base-block checksum failed");
+
+  std::array<uint8_t, maximumBlocks * blockSize> normalized{};
+  std::ranges::copy(edid, normalized.begin());
+  normalized[0] = 0;
+  normalized[blockSize - 1] = static_cast<uint8_t>(normalized[blockSize - 1] + 1);
+  return ParseEdidAudioCapabilities(std::span(normalized).first(edid.size()));
 }
 
 HdmiAudioCapabilities ParseNativeAudioMonitorCapabilities(

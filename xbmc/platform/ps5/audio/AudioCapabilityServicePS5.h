@@ -26,7 +26,8 @@ struct AudioServiceSnapshot
 class CAudioCapabilityServicePS5
 {
 public:
-  explicit CAudioCapabilityServicePS5(std::function<void()> onChanged = {});
+  explicit CAudioCapabilityServicePS5(std::function<void()> onChanged = {},
+                                     std::function<void()> onRefreshed = {});
   ~CAudioCapabilityServicePS5();
   bool Start();
   void Stop();
@@ -54,6 +55,7 @@ private:
   bool m_pending{false};
   bool m_reconfigurePending{false};
   const std::function<void()> m_onChanged;
+  const std::function<void()> m_onRefreshed;
   AudioCapabilityRefresh m_request{};
   CAudioCapabilityStatePS5 m_state;
   AudioMonitorQueryResult m_monitor;

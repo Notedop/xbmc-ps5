@@ -26224,3 +26224,23 @@ msgstr ""
 msgctxt "#41038"
 msgid "Enabling transcoding may result in audible audio delays. This can be managed by defining audio offsets."
 msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41039"
+msgid "Check audio configuration at startup"
+msgstr ""
+
+#: system/settings/ps5.xml
+msgctxt "#41040"
+msgid "Check once at startup whether your audio settings match the connected device's Auto-configure recommendation. Notify without changing settings. Disable for a custom configuration. HDMI is not polled continuously."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41041"
+msgid "Audio settings mismatch. (Auto-)configure the audio or disable this check in Audio settings."
+msgstr ""
+
+#: xbmc/platform/ps5/audio/AudioSettingsPS5.cpp
+msgctxt "#41042"
+msgid "Audio check failed. Refresh or disable this check in Audio settings."
+msgstr ""

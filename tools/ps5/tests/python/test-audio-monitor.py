@@ -15,17 +15,34 @@ ROOT = ps5_test_paths.ROOT
 LOG = r"""
 #pragma once
 #include <atomic>
+#include <cassert>
+#include <cstdint>
 #include <cstring>
+#include <type_traits>
+#include <vector>
 enum { LOGDEBUG, LOGINFO, LOGWARNING, LOGERROR };
 inline std::atomic<unsigned int> errors{0}, records{0}, completed{0}, joining{0};
+inline std::vector<uint64_t> edidPrefix, edidHeaderOffsets;
+inline unsigned int missingEdidHeaders = 0;
 struct CLog
 {
-  template<class... Args> static void Log(int level, const char* text, Args&&...)
+  template<class... Args> static void Log(int level, const char* text, Args&&... args)
   {
+    if ((std::strstr(text, "PS5 audio monitor:") || std::strstr(text, "PS5 audio EDID:")) &&
+        level != LOGERROR)
+      assert(level == LOGDEBUG);
     if (level == LOGERROR) ++errors;
     if (std::strstr(text, "record {}:")) ++records;
     if (std::strstr(text, "DONE;")) ++completed;
     if (std::strstr(text, "joining worker")) ++joining;
+    if constexpr ((std::is_integral_v<std::remove_cvref_t<Args>> && ...))
+    {
+      if (std::strstr(text, "returned count"))
+        edidPrefix = {static_cast<uint64_t>(args)...};
+      if (std::strstr(text, "first standard header at envelope offset"))
+        edidHeaderOffsets = {static_cast<uint64_t>(args)...};
+    }
+    if (std::strstr(text, "no standard header")) ++missingEdidHeaders;
   }
 };
 """
@@ -59,17 +76,7 @@ bool queryEntered = false, releaseQuery = false;
 std::optional<HdmiConnectionCounters> KODI::PLATFORM::PS5::QueryHdmiConnectionCountersPS5()
 {
   const auto call = ++counterQueries;
-  if (((scenario == "watcher-shutdown" || scenario == "watcher-edid-shutdown") && call == 3) ||
-      (scenario == "watcher-transient-failure" && call == 4))
-  {
-    std::unique_lock lock(queryMutex);
-    queryEntered = true;
-    queryEvent.notify_all();
-    queryEvent.wait(lock, [] { return releaseQuery; });
-  }
-  if (counterFailure || (scenario == "watcher-retry" && call == 1) ||
-      ((scenario == "watcher-counter-refresh-failure" ||
-        scenario == "watcher-counter-change-failure") && call == 3))
+  if (counterFailure || (scenario == "one-shot-counter-failure" && call == 1))
     return std::nullopt;
   return HdmiConnectionCounters{connectionCounter.load(), 2};
 }
@@ -79,7 +86,7 @@ HdmiAudioCapabilities KODI::PLATFORM::PS5::QueryAudioEdidPS5()
   HdmiAudioCapabilities capabilities;
   if (scenario == "edid-success" || scenario == "monitor-capabilities-edid" ||
       (scenario == "monitor-capabilities-retry" && queries > 1) ||
-      scenario.starts_with("watcher-") ||
+      scenario.starts_with("one-shot-") ||
       scenario.starts_with("notification-") ||
       (scenario == "edid-failed-refresh" && queries == 1))
   {
@@ -88,23 +95,12 @@ HdmiAudioCapabilities KODI::PLATFORM::PS5::QueryAudioEdidPS5()
     capabilities.codecs.fill(AudioCapability::UNSUPPORTED);
     capabilities.codecs[0] = AudioCapability::SUPPORTED;
   }
-  if (scenario == "watcher-race" && queries == 1)
-    ++connectionCounter;
-  if (scenario == "watcher-counter-change-failure" && queries == 2)
+  if (scenario == "one-shot-race" && queries == 1)
     ++connectionCounter;
   if (scenario == "monitor-capabilities-retry" && capabilities.valid)
     capabilities.descriptors = {{1, 8, 4, 7}};
-  if ((scenario == "watcher-counter-refresh-failure" ||
-       scenario == "watcher-counter-change-failure") && queries > 1)
-    capabilities.descriptors = {{1, 8, 4, 7}};
-  if (scenario == "watcher-pcm-change")
-    capabilities.descriptors = {{1, static_cast<uint8_t>(connectionCounter == 2 ? 8 : 2), 4, 7}};
-  if ((scenario == "watcher-edid-retry" && queries == 1) ||
-      (scenario == "watcher-edid-backoff" && queries <= 3) ||
-      (scenario == "watcher-edid-connection" && queries == 2) ||
-      (scenario == "notification-retry" && queries == 3) ||
-      (scenario == "watcher-edid-stale" && queries <= 2) ||
-      (scenario == "watcher-edid-shutdown" && queries == 1))
+  if (((scenario == "one-shot-failure" || scenario == "one-shot-native-fallback") && queries == 1) ||
+      (scenario == "notification-retry" && queries == 3))
   {
     capabilities.valid = false;
     capabilities.reason = "Invalid EDID header";
@@ -137,8 +133,6 @@ extern "C" int32_t sceAudioOutSysGetHdmiMonitorInfo(int32_t selector, void* info
   if (((scenario == "lifetime" || scenario == "destruction" ||
        scenario == "concurrent-stop" || scenario == "coalescing" ||
        scenario == "connection") && call == 1) ||
-      ((scenario == "watcher-change" || scenario == "watcher-change-stop" ||
-        scenario == "watcher-edid-stale") && call == 2) ||
       ((scenario == "notification-basic" || scenario == "notification-retry") && call == 3))
   {
     std::unique_lock lock(queryMutex);
@@ -162,7 +156,7 @@ extern "C" int32_t sceAudioOutSysGetHdmiMonitorInfo(int32_t selector, void* info
     if (scenario == "coalescing" || scenario == "connection")
       bytes[offset] = call;
   }
-  if (scenario.starts_with("monitor-capabilities"))
+  if (scenario.starts_with("monitor-capabilities") || scenario == "one-shot-native-fallback")
   {
     bytes[0x94] = scenario == "monitor-capabilities-empty" ? 0 : 3;
     const std::array<uint8_t, 24> descriptors{
@@ -233,25 +227,13 @@ int main(int argc, char** argv)
       if (scenario == "monitor-capabilities-retry")
       {
         assert(GetPcmChannelLimitPS5(first.detected) == 2);
+        assert(service.RequestRefresh());
         Wait([&] { return queries >= 2 && !service.Snapshot().capabilities.refreshing &&
                           notifications == 2; });
         const auto recovered = service.Snapshot().capabilities;
         assert(GetPcmChannelLimitPS5(recovered.detected) == 8);
         assert(recovered.detected.reason.empty());
-        const auto polls = counterQueries.load();
-        Wait([&] { return counterQueries > polls; });
         assert(queries == 2 && notifications == 2);
-      }
-      if (scenario == "monitor-capabilities-backoff")
-      {
-        const auto started = std::chrono::steady_clock::now();
-        Wait([&] { return queries == 3 && !service.Snapshot().capabilities.refreshing; },
-             std::chrono::seconds(8));
-        assert(std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(5900));
-        assert(service.Snapshot().capabilities.detected.valid && notifications == 1);
-        const auto polls = counterQueries.load();
-        Wait([&] { return counterQueries > polls; });
-        assert(queries == 3 && notifications == 1);
       }
       if (scenario == "monitor-capabilities-pcm-change")
       {
@@ -391,6 +373,7 @@ int main(int argc, char** argv)
       Wait([&] { return !service.Snapshot().capabilities.refreshing; });
       Wait([&] { return notifications == 3; });
       assert(!service.Snapshot().capabilities.detected.valid && notifications == 3);
+      assert(service.RequestRefresh());
     }
     Wait([&] { return service.Snapshot().capabilities.detected.valid; });
     Wait([&] { return notifications == (scenario == "notification-basic" ? 23u : 4u); });
@@ -403,217 +386,32 @@ int main(int argc, char** argv)
     assert(!service.ConnectionChanged() && notifications == stoppedNotifications);
     return 0;
   }
-  if (scenario.starts_with("watcher-"))
+  if (scenario.starts_with("one-shot-"))
   {
-    std::atomic<unsigned int> notifications{0};
-    CAudioCapabilityServicePS5 service([&] { ++notifications; });
+    std::atomic<unsigned int> notifications{0}, refreshes{0};
+    CAudioCapabilityServicePS5 service([&] { ++notifications; }, [&] {
+      assert(!service.Snapshot().capabilities.refreshing);
+      ++refreshes;
+    });
     service.SetPolicy(AudioCodec::AC3, AudioCodecPolicy::FORCE_ON);
-    const auto started = std::chrono::steady_clock::now();
     assert(service.Start());
-    Wait([&] { return !service.Snapshot().capabilities.refreshing; });
+    Wait([&] { return refreshes == 1; });
     const auto first = service.Snapshot().capabilities;
-    if (scenario == "watcher-edid-retry")
-    {
-      assert(!first.detected.valid && !first.lastSuccessful);
-      Wait([&] { return service.Snapshot().capabilities.detected.valid; });
-      const auto recovered = service.Snapshot().capabilities;
-      assert(recovered.generation == first.generation && recovered.request > first.request);
-      assert(recovered.lastSuccessful->valid && queries == 2 && connectionCounter == 1);
-      assert(recovered.policies[0] == AudioCodecPolicy::FORCE_ON);
-      assert(service.EvaluatePolicy(AudioCodec::AC3, true, true).enabled);
-      const auto polls = counterQueries.load();
-      Wait([&] { return counterQueries > polls; });
-      assert(queries == 2);
-      return 0;
-    }
-    if (scenario == "watcher-edid-backoff")
-    {
-      assert(!first.detected.valid && !first.lastSuccessful);
-      Wait([&] {
-        const auto snapshot = service.Snapshot().capabilities;
-        return snapshot.request == first.request + 2 && !snapshot.refreshing;
-      }, std::chrono::seconds(8));
-      assert(std::chrono::steady_clock::now() - started >= std::chrono::milliseconds(5900));
-      assert(queries == 3 && !service.Snapshot().capabilities.detected.valid);
-      assert(notifications == 0);
-      const auto polls = counterQueries.load();
-      Wait([&] { return counterQueries > polls; });
-      assert(queries == 3);
-      const auto requested = std::chrono::steady_clock::now();
-      assert(service.RequestRefresh());
-      Wait([&] { return service.Snapshot().capabilities.detected.valid; });
-      Wait([&] { return notifications == 1; });
-      assert(std::chrono::steady_clock::now() - requested < std::chrono::seconds(2));
-      assert(queries == 4 && connectionCounter == 1);
-      assert(service.Snapshot().capabilities.policies[0] == AudioCodecPolicy::FORCE_ON);
-      return 0;
-    }
-    if (scenario == "watcher-edid-connection")
-    {
-      assert(first.detected.valid && first.lastSuccessful->valid);
-      ++connectionCounter;
-      Wait([&] {
-        const auto snapshot = service.Snapshot().capabilities;
-        return snapshot.generation > first.generation && !snapshot.refreshing;
-      });
-      const auto failed = service.Snapshot().capabilities;
-      assert(!failed.detected.valid && failed.lastSuccessful->valid);
-      assert(service.EvaluatePolicy(AudioCodec::AC3, true, true).enabled);
-      assert(!EvaluateAudioPolicy(AudioCodecPolicy::AUTO, failed.detected.codecs[0],
-                                 failed.native[0], true, true).enabled);
-      Wait([&] { return service.Snapshot().capabilities.detected.valid; });
-      const auto recovered = service.Snapshot().capabilities;
-      assert(recovered.generation == failed.generation && recovered.request > failed.request);
-      assert(queries == 3 && connectionCounter == 2);
-      assert(recovered.policies[0] == AudioCodecPolicy::FORCE_ON);
-      return 0;
-    }
-    if (scenario == "watcher-edid-stale")
-    {
-      assert(!first.detected.valid && !first.lastSuccessful);
-      Wait([] { std::lock_guard lock(queryMutex); return queryEntered; });
-      assert(service.RequestRefresh());
-      const auto requested = service.Snapshot().capabilities.request;
-      {
-        std::lock_guard lock(queryMutex);
-        releaseQuery = true;
-      }
-      queryEvent.notify_all();
-      Wait([&] { return service.Snapshot().capabilities.detected.valid; });
-      assert(service.Snapshot().capabilities.request == requested && queries == 3);
-      const auto polls = counterQueries.load();
-      Wait([&] { return counterQueries > polls; });
-      assert(queries == 3);
-      return 0;
-    }
-    if (scenario == "watcher-race" || scenario == "watcher-retry")
-    {
-      assert(!first.detected.valid && !first.lastSuccessful);
-      assert(service.RequestRefresh());
-      Wait([&] { return !service.Snapshot().capabilities.refreshing; });
-      assert(service.Snapshot().capabilities.detected.valid);
-      assert(queries == 2);
-      return 0;
-    }
-    if (scenario == "watcher-shutdown" || scenario == "watcher-edid-shutdown")
-    {
-      assert(first.detected.valid == (scenario == "watcher-shutdown"));
-      Wait([] { std::lock_guard lock(queryMutex); return queryEntered; });
-      std::atomic<bool> stopped{false};
-      std::thread shutdown([&] { service.Stop(); stopped = true; });
-      Wait([] { return joining > 0; });
-      assert(!stopped);
-      {
-        std::lock_guard lock(queryMutex);
-        releaseQuery = true;
-      }
-      queryEvent.notify_all();
-      shutdown.join();
-      assert(stopped && queries == 1);
-      assert(!service.Snapshot().capabilities.detected.valid);
-      return 0;
-    }
-    assert(first.detected.valid && first.lastSuccessful->valid);
-    Wait([&] { return notifications == 1; });
-    if (scenario == "watcher-counter-refresh-failure" ||
-        scenario == "watcher-counter-change-failure")
-    {
-      assert(service.RequestRefresh());
-      Wait([&] { return queries >= 2 && !service.Snapshot().capabilities.refreshing; });
-      const auto retained = service.Snapshot().capabilities;
-      const bool changed = scenario == "watcher-counter-change-failure";
-      assert(retained.detected.valid == !changed);
-      assert((retained.generation > first.generation) == changed);
-      assert(GetPcmChannelLimitPS5(retained.detected) == 2);
-      Wait([&] { return notifications == (changed ? 2u : 1u); });
-      Wait([&] { return queries >= 3 && !service.Snapshot().capabilities.refreshing; });
-      const auto recovered = service.Snapshot().capabilities;
-      assert(recovered.detected.valid);
-      assert(GetPcmChannelLimitPS5(recovered.detected) == 8);
-      assert(recovered.generation == retained.generation + (changed ? 1u : 0u));
-      Wait([&] { return notifications == (changed ? 3u : 2u); });
-      return 0;
-    }
-    if (scenario == "watcher-transient-failure")
-    {
-      counterFailure = true;
-      Wait([] { std::lock_guard lock(queryMutex); return queryEntered; });
-      const auto retained = service.Snapshot().capabilities;
-      assert(retained.detected.valid && retained.generation == first.generation);
-      assert(notifications == 1 && queries == 1);
-      counterFailure = false;
-      {
-        std::lock_guard lock(queryMutex);
-        releaseQuery = true;
-      }
-      queryEvent.notify_all();
-      const auto polls = counterQueries.load();
-      Wait([&] { return counterQueries > polls; });
-      assert(service.Snapshot().capabilities.generation == first.generation);
-      assert(notifications == 1 && queries == 1);
-      return 0;
-    }
-    if (scenario == "watcher-pcm-change")
-    {
-      assert(GetPcmChannelLimitPS5(first.detected) == 2);
-      for (const auto channels : {8u, 2u})
-      {
-        const auto previous = notifications.load();
-        ++connectionCounter;
-        Wait([&] { return notifications > previous; });
-        const auto changed = service.Snapshot().capabilities;
-        assert(!changed.refreshing && GetPcmChannelLimitPS5(changed.detected) == channels);
-        assert(notifications == previous + 1);
-      }
-      assert(queries == 3);
-      return 0;
-    }
-    if (scenario == "watcher-change" || scenario == "watcher-change-stop")
-    {
-      ++connectionCounter;
-      Wait([] { std::lock_guard lock(queryMutex); return queryEntered; });
-      const auto pending = service.Snapshot().capabilities;
-      assert(pending.refreshing && !pending.detected.valid);
-      assert(notifications == 1);
-      assert(pending.lastSuccessful->valid && pending.generation > first.generation);
-      assert(pending.policies[0] == AudioCodecPolicy::FORCE_ON);
-      std::thread shutdown;
-      if (scenario == "watcher-change-stop")
-      {
-        shutdown = std::thread([&] { service.Stop(); });
-        Wait([] { return joining > 0; });
-      }
-      {
-        std::lock_guard lock(queryMutex);
-        releaseQuery = true;
-      }
-      queryEvent.notify_all();
-      if (shutdown.joinable())
-      {
-        shutdown.join();
-        assert(notifications == 1 && !service.Snapshot().capabilities.detected.valid);
-        return 0;
-      }
-    }
-    else
-    {
-      assert(scenario == "watcher-failure");
-      counterFailure = true;
-      Wait([&] { return !service.Snapshot().capabilities.detected.valid; });
-      const auto failed = service.Snapshot().capabilities;
-      assert(failed.generation > first.generation && failed.lastSuccessful->valid);
-      assert(failed.policies[0] == AudioCodecPolicy::FORCE_ON);
-      Wait([&] { return notifications == 2; });
-      const auto polls = counterQueries.load();
-      Wait([&] { return counterQueries > polls; });
-      assert(service.Snapshot().capabilities.generation == failed.generation);
-      assert(notifications == 2);
-      counterFailure = false;
-      assert(service.RequestRefresh());
-    }
-    Wait([&] { return !service.Snapshot().capabilities.refreshing; });
-    assert(service.Snapshot().capabilities.detected.valid && queries == 2);
-    assert(service.EvaluatePolicy(AudioCodec::AC3, true, true).enabled);
+    assert(first.detected.valid ==
+           (scenario == "one-shot-success" || scenario == "one-shot-native-fallback"));
+    const auto polls = counterQueries.load();
+    ++connectionCounter;
+    std::mutex idleMutex;
+    std::condition_variable idleEvent;
+    std::unique_lock idleLock(idleMutex);
+    idleEvent.wait_for(idleLock, std::chrono::milliseconds(2250), [] { return false; });
+    assert(counterQueries == polls && queries == 1 && refreshes == 1);
+    assert(service.Snapshot().capabilities.generation == first.generation);
+    assert(service.RequestRefresh());
+    Wait([&] { return refreshes == 2; });
+    const auto refreshed = service.Snapshot().capabilities;
+    assert(refreshed.detected.valid && !refreshed.refreshing && queries == 2);
+    assert(refreshed.policies[0] == AudioCodecPolicy::FORCE_ON);
     return 0;
   }
   if (scenario == "unbound")
@@ -832,6 +630,7 @@ extern "C" int32_t sceAvSettingGetHdmiRawEdid(void* destination)
   data[19] = 1; data[20] = 4; data[21] = 0x80; data[127] = 1;
   data[129] = 2; data[130] = 3; data[131] = 8;
   data[133] = 0x23; data[134] = (2 << 3) | 5; data[135] = 4; data[136] = 80;
+  if (scenario.starts_with("native-marker")) data[1] = 1;
   for (int offset : {1,129})
   {
     unsigned int sum = 0;
@@ -841,7 +640,18 @@ extern "C" int32_t sceAvSettingGetHdmiRawEdid(void* destination)
   if (scenario == "empty") data[0] = 0;
   if (scenario == "count") data[0] = 5;
   if (scenario == "truncated") data[0] = 1;
-  if (scenario == "checksum") data[136] ^= 1;
+  if (scenario == "checksum" || scenario == "native-marker-extension-corrupt") data[136] ^= 1;
+  if (scenario == "native-marker-base-corrupt") data[30] ^= 1;
+  if (scenario == "header-shifted")
+    std::move_backward(data + 1, data + 257, data + 258);
+  if (scenario == "header-last" || scenario == "header-partial")
+  {
+    std::fill_n(data + 1, 512, 0);
+    if (scenario == "header-last")
+      std::copy(header.begin(), header.end(), data + 505);
+    else
+      std::copy_n(header.begin(), 7, data + 506);
+  }
   if (scenario == "before-guard") data[-1] = 0;
   if (scenario == "after-guard") data[513] = 0;
   --active;
@@ -945,9 +755,37 @@ int main(int argc, char** argv)
     assert(initializations == 2 && queries == 1);
     return 0;
   }
-  Check(QueryAudioEdidPS5(), scenario == "success");
+  const auto result = QueryAudioEdidPS5();
+  Check(result, scenario == "success" || scenario == "native-marker");
+  if (scenario == "native-marker")
+  {
+    assert((edidPrefix == std::vector<uint64_t>{2, 1, 255, 255, 255, 255, 255, 255, 0}));
+    assert(edidHeaderOffsets.empty() && missingEdidHeaders == 1);
+    assert(errors == 0);
+  }
+  if (scenario.starts_with("header-"))
+  {
+    assert(result.reason == "Invalid EDID header");
+    const std::vector<uint64_t> expected = scenario == "header-shifted" ?
+        std::vector<uint64_t>{2, 0, 0, 255, 255, 255, 255, 255, 255} :
+        std::vector<uint64_t>{2, 0, 0, 0, 0, 0, 0, 0, 0};
+    assert(edidPrefix == expected);
+    if (scenario == "header-partial")
+      assert(edidHeaderOffsets.empty() && missingEdidHeaders == 1);
+    else
+    {
+      assert(edidHeaderOffsets == std::vector<uint64_t>{
+          scenario == "header-shifted" ? 2u : 505u});
+      assert(missingEdidHeaders == 0);
+    }
+  }
+  if (scenario == "before-guard" || scenario == "after-guard" ||
+      scenario == "query-failure" || scenario == "positive-result")
+    assert(edidPrefix.empty() && edidHeaderOffsets.empty() && missingEdidHeaders == 0);
   if (scenario == "success")
   {
+    assert((edidPrefix == std::vector<uint64_t>{2, 0, 255, 255, 255, 255, 255, 255, 0}));
+    assert(edidHeaderOffsets == std::vector<uint64_t>{1} && missingEdidHeaders == 0);
     Check(QueryAudioEdidPS5(), true);
     assert(initializations == 1 && queries == 2);
   }
@@ -980,8 +818,10 @@ class AudioMonitorTests(unittest.TestCase):
                        str(ROOT / "xbmc/platform/ps5/audio/AudioCapabilitiesPS5.cpp"),
                        "-o", str(output)]
             subprocess.run(command, check=True)
-            for scenario in ("success", "init-failure", "retry", "query-failure",
+            for scenario in ("success", "native-marker", "init-failure", "retry", "query-failure",
                              "positive-result", "empty", "count", "truncated", "checksum",
+                             "native-marker-base-corrupt", "native-marker-extension-corrupt",
+                             "header-shifted", "header-last", "header-partial",
                              "before-guard", "after-guard", "concurrent",
                              "counter-success", "counter-init-failure", "counter-retry",
                              "counter-before-guard", "counter-after-guard", "counter-failure",
@@ -1031,14 +871,9 @@ class AudioMonitorTests(unittest.TestCase):
                 "monitor-capabilities", "monitor-capabilities-edid",
                 "monitor-capabilities-race", "monitor-capabilities-loss",
                 "monitor-capabilities-pcm-change", "monitor-capabilities-retry",
-                "monitor-capabilities-backoff",
                 "monitor-capabilities-invalid", "monitor-capabilities-empty",
-                "watcher-change", "watcher-failure", "watcher-race", "watcher-retry",
-                "watcher-shutdown",
-                "watcher-edid-retry", "watcher-edid-backoff", "watcher-edid-connection",
-                "watcher-edid-stale", "watcher-edid-shutdown",
-                "watcher-transient-failure", "watcher-counter-refresh-failure", "watcher-pcm-change",
-                "watcher-counter-change-failure", "watcher-change-stop",
+                "one-shot-success", "one-shot-failure", "one-shot-native-fallback",
+                "one-shot-race", "one-shot-counter-failure",
                 "notification-basic", "notification-retry", "notification-stop",
                 "notification-policy-stop",
             ):

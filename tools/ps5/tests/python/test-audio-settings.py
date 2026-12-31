@@ -36,6 +36,7 @@ public:
   SettingType GetType() const { return type; }
   virtual bool CheckValidity(const std::string&) const { return id != rejectSetting; }
   virtual bool FromString(const std::string&) { return id != failApply; }
+  virtual std::string ToString() const { return {}; }
   std::function<void()> onChanged;
 private:
   std::string id;
@@ -46,6 +47,7 @@ class CSettingInt : public CSetting
 public:
   CSettingInt(std::string id, int value) : CSetting(std::move(id), SettingType::Integer), value(value) {}
   int GetValue() const { return value; }
+  std::string ToString() const override { return std::to_string(value); }
   bool FromString(const std::string& text) override {
     if (GetId() == failApply) return false;
     value = std::stoi(text); if(onChanged) onChanged(); return true;
@@ -57,6 +59,7 @@ class CSettingBool : public CSetting
 public:
   CSettingBool(std::string id, bool value) : CSetting(std::move(id), SettingType::Boolean), value(value) {}
   bool GetValue() const { return value; }
+  std::string ToString() const override { return value ? "true" : "false"; }
   bool FromString(const std::string& text) override {
     if (GetId() == failApply) return false;
     value = text == "true"; if(onChanged) onChanged(); return true;
@@ -72,6 +75,7 @@ public:
    value=text; if(onChanged) onChanged(); return true;
  }
  std::string value;
+ std::string ToString() const override { return value; }
 };
 using SettingsContainer = std::set<std::string, std::less<>>;
 class CSettingsManager
@@ -273,6 +277,7 @@ HARNESS = r"""
 #include "settings/Settings.h"
 #include "messaging/helpers/DialogOKHelper.h"
 #include "dialogs/GUIDialogYesNo.h"
+#include "dialogs/GUIDialogKaiToast.h"
 #include "utils/log.h"
 #include <cassert>
 #include <chrono>
@@ -324,6 +329,8 @@ std::shared_ptr<CSettings> Settings()
   for (const char* id : {"audiooutput.ps5policyversion", "audiooutput.ac3passthrough"})
     settings->values[id] = std::make_shared<CSettingInt>(id, id == std::string{"audiooutput.ps5policyversion"} ? 0 : 1);
   settings->values["audiooutput.passthrough"] = std::make_shared<CSettingBool>("audiooutput.passthrough", true);
+  settings->values["audiooutput.ps5checkstartup"] =
+      std::make_shared<CSettingBool>("audiooutput.ps5checkstartup", true);
   for(const char* id:{"audiooutput.ac3transcode","audiooutput.ps5transcode"})
     settings->values[id]=std::make_shared<CSettingBool>(id,false);
   for(const char* id:{"audiooutput.channels","audiooutput.samplerate","audiooutput.config"})
@@ -365,7 +372,7 @@ int main()
   {
     CAudioSettingsPS5 bridge(service, settings);
     assert(bridge.Initialize() && bridge.Initialize());
-    assert(settings->manager.registrations == 1 && settings->manager.callbacks.size() == 13);
+    assert(settings->manager.registrations == 1 && settings->manager.callbacks.size() == 14);
     assert(settings->GetInt("audiooutput.ps5policyversion") == 2 && settings->saves == 1);
     assert((settings->writes == std::vector<std::string>{
       "audiooutput.ps5transcode","audiooutput.ps5policyversion"}));
@@ -614,6 +621,67 @@ int main()
           }
       }
     ac3EncoderAvailable = eac3EncoderAvailable = true;
+  }
+  advertisedChannels = 8;
+  dolbyMask = 3;
+  assert(service.RequestRefresh());
+  Ready(service);
+  for (const std::string difference : {"", "audiooutput.channels", "audiooutput.samplerate",
+         "audiooutput.passthrough", "audiooutput.ps5transcode", ids[0], "disabled"})
+  {
+    auto configured = Settings();
+    CAudioSettingsPS5 bridge(service, configured);
+    assert(bridge.Initialize());
+    bridge.OnSettingAction(configured->GetSetting("audiooutput.ps5autoconfigure"));
+    assert(dialogs.back().id == 41037);
+    for (const char* id : {"audiooutput.audiodevice", "audiooutput.passthroughdevice"})
+      configured->SetString(id, "PS5:main|PlayStation 5");
+    if (difference == "audiooutput.channels" || difference == "disabled")
+      configured->SetInt("audiooutput.channels", AE_CH_LAYOUT_2_0);
+    else if (difference == "audiooutput.samplerate")
+      configured->SetInt(difference, 96000);
+    else if (difference == "audiooutput.passthrough" || difference == "audiooutput.ps5transcode")
+      configured->SetBool(difference, false);
+    else if (difference == ids[0])
+      configured->SetInt(difference, 1);
+    if (difference == "disabled")
+    {
+      configured->SetBool("audiooutput.ps5checkstartup", false);
+      assert(configured->stored.at("audiooutput.ps5checkstartup") == false);
+    }
+    std::map<std::string, std::string> before;
+    for (const auto& [id, setting] : configured->values)
+      before[id] = setting->ToString();
+    const auto saves = configured->saves;
+    const auto writes = configured->writes;
+    const auto queriesBefore = queries.load();
+    const auto changes = CServiceBroker::GetActiveAE()->changes;
+    const auto notifications = startupNotifications.size();
+    bridge.CheckStartupConfiguration();
+    const bool mismatch = !difference.empty() && difference != "disabled";
+    assert(startupNotifications.size() == notifications + mismatch);
+    if (mismatch)
+      assert(startupNotifications.back() == "41041");
+    bridge.CheckStartupConfiguration();
+    assert(startupNotifications.size() == notifications + mismatch);
+    assert(configured->saves == saves && configured->writes == writes);
+    assert(queries == queriesBefore && CServiceBroker::GetActiveAE()->changes == changes);
+    for (const auto& [id, setting] : configured->values)
+      assert(setting->ToString() == before.at(id));
+  }
+  advertisedChannels = 0;
+  assert(service.RequestRefresh());
+  Ready(service);
+  {
+    auto configured = Settings();
+    CAudioSettingsPS5 bridge(service, configured);
+    assert(bridge.Initialize());
+    const auto saves = configured->saves;
+    const auto notifications = startupNotifications.size();
+    bridge.CheckStartupConfiguration();
+    bridge.CheckStartupConfiguration();
+    assert(startupNotifications.size() == notifications + 1);
+    assert(startupNotifications.back() == "41042" && configured->saves == saves);
   }
 }
 """
@@ -1190,6 +1258,18 @@ struct CGUIDialogYesNo {
  }
 };
 """,
+                "dialogs/GUIDialogKaiToast.h": """#pragma once
+#include <string>
+#include <vector>
+inline std::vector<std::string> startupNotifications;
+struct CGUIDialogKaiToast {
+ enum eMessageType { Warning };
+ static void QueueNotification(eMessageType, const std::string&, const std::string& message,
+                               unsigned int) {
+   startupNotifications.push_back(message);
+ }
+};
+""",
                 "settings/Settings.h": SETTINGS,
                 "settings/lib/Setting.h": '#include "settings/Settings.h"\n',
                 "settings/lib/SettingsManager.h": '#include "settings/Settings.h"\n',
@@ -1225,7 +1305,11 @@ struct CGUIDialogYesNo {
         settings = overlay.findall(".//setting")
         ids = [setting.attrib["id"] for setting in settings]
         self.assertEqual(len(ids), len(set(ids)))
-        self.assertEqual(sum(id.startswith("audiooutput.ps5") for id in ids), 10)
+        self.assertEqual(sum(id.startswith("audiooutput.ps5") for id in ids), 11)
+        for id in ("audiooutput.ps5autoconfigure", "audiooutput.ps5checkstartup"):
+            self.assertEqual(overlay.findtext(".//setting[@id='" + id + "']/level"), "0")
+        self.assertEqual(overlay.findtext(
+            ".//setting[@id='audiooutput.ps5checkstartup']/default"), "true")
         inherited = overlay.findall("./section/category/group[@id='3']/setting")
         self.assertEqual(len(inherited), 8)
         for setting in inherited:
@@ -1247,7 +1331,7 @@ struct CGUIDialogYesNo {
         entries = re.findall(r'msgctxt "#(\d+)"\nmsgid ("(?:[^"\\]|\\.)*")', po)
         labels = {}
         for id, text in entries:
-            if 41000 <= int(id) <= 41038 or id == "16316":
+            if 41000 <= int(id) <= 41042 or id == "16316":
                 self.assertNotIn(id, labels)
                 labels[id] = json.loads(text)
         self.assertEqual(labels["16316"], "Auto")
@@ -1265,7 +1349,7 @@ struct CGUIDialogYesNo {
                          {str(index) for index in range(7)})
         self.assertEqual(labels["41038"], "Enabling transcoding may result in audible audio delays. "
                          "This can be managed by defining audio offsets.")
-        self.assertEqual(len(labels), 40)
+        self.assertEqual(len(labels), 44)
 
 
 if __name__ == "__main__":

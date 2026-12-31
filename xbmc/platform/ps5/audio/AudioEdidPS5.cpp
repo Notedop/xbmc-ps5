@@ -90,22 +90,51 @@ HdmiAudioCapabilities QueryAudioEdidPS5()
     return Failed("AvSetting initialization failed; EDID query not issued");
 
   RawEdidBuffer buffer;
-  CLog::Log(LOGINFO, "PS5 audio EDID: BEGIN read-only raw query, size {:#x}", EDID_SIZE);
+  CLog::Log(LOGDEBUG, "PS5 audio EDID: BEGIN read-only raw query, size {:#x}", EDID_SIZE);
   const int32_t result = query(buffer.data.data());
-  CLog::Log(result == 0 ? LOGINFO : LOGERROR, "PS5 audio EDID: END query ({:#x})",
+  CLog::Log(result == 0 ? LOGDEBUG : LOGERROR, "PS5 audio EDID: END query ({:#x})",
             static_cast<uint32_t>(result));
   if (!buffer.Intact())
     return Failed("Native EDID buffer guard changed; ABI is not qualified");
   if (result != 0)
     return Failed("Native raw EDID query failed");
 
+  CLog::Log(LOGDEBUG, "PS5 audio EDID: returned count {}; bytes at payload offset 1: "
+                      "{:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x} {:02x}",
+            buffer.data[0], buffer.data[1], buffer.data[2], buffer.data[3], buffer.data[4],
+            buffer.data[5], buffer.data[6], buffer.data[7], buffer.data[8]);
+  constexpr std::array<uint8_t, 8> header{0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
+  const auto match = std::ranges::search(buffer.data, header);
+  if (match.empty())
+    CLog::Log(LOGDEBUG, "PS5 audio EDID: no standard header in returned {:#x}-byte envelope",
+              EDID_SIZE);
+  else
+    CLog::Log(LOGDEBUG, "PS5 audio EDID: first standard header at envelope offset {:#x}; "
+                        "expected 0x1; diagnostic only, parsing offset unchanged",
+              match.begin() - buffer.data.begin());
+  for (std::size_t index = 0; index < std::min<std::size_t>(buffer.data[0], 4); ++index)
+  {
+    const auto block = std::span(buffer.data).subspan(1 + index * 128, 128);
+    unsigned int checksum = 0;
+    for (const uint8_t byte : block)
+      checksum += byte;
+    CLog::Log(LOGDEBUG, "PS5 audio EDID: native block {}: checksum remainder {:#04x}, "
+                        "stored checksum {:02x}",
+              index, checksum & 0xff, block.back());
+  }
+
   auto capabilities = ParseAvSettingEdidAudioCapabilities(buffer.data);
   if (!capabilities.valid)
     CLog::Log(LOGERROR, "PS5 audio EDID: {}", capabilities.reason);
   else
-    CLog::Log(LOGINFO, "PS5 audio EDID: validated {} returned blocks, {} audio descriptors; "
+  {
+    if (buffer.data[1] == 0x01)
+      CLog::Log(LOGDEBUG, "PS5 audio EDID: native checksum validated; capability marker 0x01 "
+                          "and base checksum decoded to standard EDID");
+    CLog::Log(LOGDEBUG, "PS5 audio EDID: validated {} returned blocks, {} audio descriptors; "
                       "monitor identity omitted; native bitstream remains unverified",
               buffer.data[0], capabilities.descriptors.size());
+  }
   return capabilities;
 }
 

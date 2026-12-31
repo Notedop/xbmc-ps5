@@ -22,6 +22,7 @@ public:
   CAudioSettingsPS5(CAudioCapabilityServicePS5& service, std::shared_ptr<CSettings> settings);
   ~CAudioSettingsPS5() override;
   bool Initialize();
+  void CheckStartupConfiguration();
   void OnSettingsLoaded() override;
   void OnSettingsUnloaded() override;
   void OnSettingChanged(const std::shared_ptr<const CSetting>& setting) override;
@@ -39,5 +40,6 @@ private:
   std::shared_ptr<CSettings> m_settings;
   bool m_registered{false};
   bool m_applying{false};
+  bool m_startupChecked{false};
 };
 } // namespace KODI::PLATFORM::PS5

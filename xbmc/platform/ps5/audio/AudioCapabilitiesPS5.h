@@ -76,6 +76,7 @@ HdmiAudioCapabilities ParseAudioDescriptors(std::span<const uint8_t> data, bool 
 HdmiAudioCapabilities ParseEdidAudioCapabilities(std::span<const uint8_t> data);
 
 // Firmware 9.40 AvSetting envelope: block count followed by up to four 128-byte blocks.
+// The native 0x01 marker and its verified block checksum are decoded before strict EDID validation.
 HdmiAudioCapabilities ParseAvSettingEdidAudioCapabilities(std::span<const uint8_t> data);
 
 // Firmware 9.40 effective HDMI records, not raw EDID or proof of codec delivery.

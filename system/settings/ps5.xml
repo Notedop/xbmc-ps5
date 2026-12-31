@@ -35,8 +35,13 @@
       </group>
       <group id="ps5" label="41000">
         <setting id="audiooutput.ps5autoconfigure" type="action" label="41026" help="41027">
-          <level>1</level>
+          <level>0</level>
           <control type="button" format="action" />
+        </setting>
+        <setting id="audiooutput.ps5checkstartup" type="boolean" label="41039" help="41040">
+          <level>0</level>
+          <default>true</default>
+          <control type="toggle" />
         </setting>
         <setting id="audiooutput.ps5refresh" type="action" label="41001" help="41010">
           <level>1</level>

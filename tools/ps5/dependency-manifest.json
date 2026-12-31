@@ -12,7 +12,23 @@
       "name": "pacbrew-repo",
       "role": "dependency recipes/packages",
       "source": "https://github.com/Notedop/pacbrew-repo.git",
-      "pin": "d1c7aded875ba85180b69727644d78b65d7b6113"
+      "pin": "d1c7aded875ba85180b69727644d78b65d7b6113",
+      "packages": [
+        "openlibm",
+        "libcxx",
+        "fmt",
+        "bzip2",
+        "zlib",
+        "libfribidi",
+        "expat",
+        "libmicrohttpd",
+        "libnfs",
+        "libpng",
+        "freetype",
+        "harfbuzz",
+        "fontconfig",
+        "libass"
+      ]
     },
     {
       "name": "ps5-opengl",

@@ -92,6 +92,10 @@ Pacbrew separately supplies the homebrew libraries and cannot replace the pinned
 SDK. Setup uses the pinned `Notedop/pacbrew-repo` fork, which includes the recipe
 updates and preserves the selected `PS5_PAYLOAD_SDK`; no local Pacbrew recipe
 patches are applied. Source extraction uses a UTF-8 locale.
+Only the packages listed in the Pacbrew entry of
+`tools/ps5/dependency-manifest.json` are provisioned, in upstream build order.
+The list includes the prerequisites of Kodi's Pacbrew libraries; components
+provided by `tools/depends` and the separate graphics SDK are not rebuilt there.
 Pacbrew and native-app template revisions come from
 `tools/ps5/dependency-manifest.json`; there is no fallback to a moving branch.
 Setup preserves differently pinned cached checkouts and stops rather than

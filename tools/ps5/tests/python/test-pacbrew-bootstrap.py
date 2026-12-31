@@ -2,6 +2,7 @@
 """Verify pinned Pacbrew recipes build without local patching."""
 
 import ps5_test_paths
+import json
 import os
 from pathlib import Path
 import shutil
@@ -34,6 +35,7 @@ class PacbrewBootstrapTests(unittest.TestCase):
                 ("sudo", 'printf "%s\\n" "sudo $*" >> "$CAPTURE"\nexit 0'),
                 ("makepkg", '[ "$LC_ALL" = C.UTF-8 ] || exit 87\n'
                  '[ "${BUILD_RESULT:-0}" = 0 ] || exit "$BUILD_RESULT"\n'
+                 'printf "%s\\n" "build $(basename "$PWD")" >> "$CAPTURE"\n'
                  "echo BUILD_REACHED; touch ps5-payload-fixture.pkg.tar.gz")):
             path = self.bin / name
             path.write_text(f"#!/bin/sh\n{body}\n")
@@ -67,6 +69,29 @@ class PacbrewBootstrapTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("libminizip failed", result.stdout)
         self.assertNotIn("pacman", self.log.read_text())
+
+    def test_kodi_selection_preserves_upstream_order_and_excludes_other_packages(self):
+        manifest = self.root / "tools/ps5/dependency-manifest.json"
+        manifest.write_text(json.dumps({"dependencies": [
+            {"name": "pacbrew-repo", "packages": ["libass", "libminizip"]}]}))
+        (self.repo / "ci-libs.sh").write_text("PKGS=(sdk libminizip SDL2 libass websrv)\n")
+        for name in ("SDL2", "libass", "websrv"):
+            (self.repo / name).mkdir()
+        result = self.run_bootstrap("kodi", "")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        builds = [line for line in self.log.read_text().splitlines()
+                  if line.startswith("build ")]
+        self.assertEqual(builds, ["build libminizip", "build libass"])
+
+    def test_missing_required_package_fails_before_building_or_installing(self):
+        manifest = self.root / "tools/ps5/dependency-manifest.json"
+        manifest.write_text(json.dumps({"dependencies": [
+            {"name": "pacbrew-repo", "packages": ["libminizip", "missing"]}]}))
+        result = self.run_bootstrap("kodi", "")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Required Kodi package 'missing'", result.stderr)
+        self.assertNotIn("BUILD_REACHED", result.stdout)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@
 #
 #   1. host packages           the toolchain and build tooling
 #   2. ps5-payload-sdk         -> /opt/ps5-payload-sdk  (Kodi recipe/pacman)
-#   3. pacbrew-repo            ~100 ported libraries built into the SDK sysroot
+#   3. pacbrew-repo            Kodi's required libraries in the SDK sysroot
 #   4. Sony link stubs         included in the SDK package
 #   5. ps5-opengl              delegates to tools/depends/target/ps5-opengl
 #   6. native-app boilerplate  + imgui demo, the app template package.sh uses
@@ -133,14 +133,9 @@ if want sdk; then
   echo "==> pacbrew-repo (ported libraries)"
   checkout_pinned_source pacbrew-repo
   if [ ! -f "$PS5_PAYLOAD_SDK/target/user/homebrew/lib/pkgconfig/fontconfig.pc" ]; then
-    # Builds and installs libraries (pacman -U) into the sysroot in the
-    # order of upstream's ci-libs.sh - but through our own loop,
-    # because upstream's list has glu/glew before the mesa they depend on, and
-    # because Kodi does not use pacbrew's GL stack at all (ps5-opengl builds
-    # its own compiler and Mesa). Skipping llvm+mesa alone saves 1-2 hours.
-    # Set PACBREW_SKIP="" to build everything (then build glu/glew after mesa).
-    SKIP="sdk ${PACBREW_SKIP-glu glew llvm mesa love}" WORK="$WORK" \
-      bash "$HERE/scripts/prepare/pacbrew.sh" sdk
+    # Keep upstream ordering, but build only the manifest-listed Kodi set.
+    SKIP="${PACBREW_SKIP:-}" WORK="$WORK" \
+      bash "$HERE/scripts/prepare/pacbrew.sh" kodi
   else
     echo "    sysroot already populated (fontconfig.pc present)"
   fi
